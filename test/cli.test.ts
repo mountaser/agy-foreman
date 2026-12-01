@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { mkdtempSync, writeFileSync, existsSync, readFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
@@ -155,6 +155,7 @@ describe("doctor", () => {
       ["agy", true],
       ["agy login", true],
       ["git", true],
+      ["skill", true],
     ]);
   });
   it("flags old node, missing agy login and old git", async () => {
@@ -217,6 +218,104 @@ describe("doctor", () => {
       },
     });
     expect(seen).toEqual(["/opt/agy/bin/agy", "/opt/agy/bin/agy"]);
+  });
+
+  it("checks installed skills against the bundled copy", async () => {
+    const base = mkdtempSync(path.join(os.tmpdir(), "foreman-doc-skill-"));
+    const bundled = path.join(base, "bundled");
+    const home = path.join(base, "home");
+    const cwd = path.join(base, "cwd");
+    mkdirSync(path.join(bundled, "references"), { recursive: true });
+    mkdirSync(home, { recursive: true });
+    mkdirSync(cwd, { recursive: true });
+    writeFileSync(path.join(bundled, "SKILL.md"), "# Skill\n", "utf8");
+    writeFileSync(path.join(bundled, "references", "models.md"), "# Hydrogen\n", "utf8");
+
+    const run = async (argv: string[]) =>
+      argv[0] === "git"
+        ? ok("git version 2.54.0.windows.1")
+        : argv[1] === "models"
+          ? ok(LIVE)
+          : ok("1.5.21");
+
+    const none = await doctor({
+      nodeVersion: "v22.1.0",
+      model: "gemini-4-hydrogen-high",
+      home,
+      cwd,
+      bundled,
+      run,
+    });
+    expect(none.find((c) => c.name === "skill")).toEqual({
+      name: "skill",
+      ok: true,
+      detail: "not installed (optional: agy-foreman install-skill)",
+    });
+
+    const userSkill = path.join(home, ".claude", "skills", "gemini-delegation");
+    mkdirSync(path.join(userSkill, "references"), { recursive: true });
+    writeFileSync(path.join(userSkill, "SKILL.md"), "# Skill\n", "utf8");
+    writeFileSync(path.join(userSkill, "references", "models.md"), "# Hydrogen\n", "utf8");
+
+    const fresh = await doctor({
+      nodeVersion: "v22.1.0",
+      model: "gemini-4-hydrogen-high",
+      home,
+      cwd,
+      bundled,
+      run,
+    });
+    expect(fresh.find((c) => c.name === "skill")).toEqual({
+      name: "skill",
+      ok: true,
+      detail: "up to date",
+    });
+
+    writeFileSync(path.join(userSkill, "references", "models.md"), "# Flash\n", "utf8");
+    const staleUser = await doctor({
+      nodeVersion: "v22.1.0",
+      model: "gemini-4-hydrogen-high",
+      home,
+      cwd,
+      bundled,
+      run,
+    });
+    const su = staleUser.find((c) => c.name === "skill")!;
+    expect(su.ok).toBe(false);
+    expect(su.detail).toBe(
+      `${userSkill} is outdated (references/models.md); run agy-foreman install-skill --force`,
+    );
+
+    const projSkill = path.join(cwd, ".claude", "skills", "gemini-delegation");
+    mkdirSync(path.join(projSkill, "references"), { recursive: true });
+    writeFileSync(path.join(projSkill, "SKILL.md"), "# Old\n", "utf8");
+    writeFileSync(path.join(userSkill, "references", "models.md"), "# Hydrogen\n", "utf8");
+    const staleProj = await doctor({
+      nodeVersion: "v22.1.0",
+      model: "gemini-4-hydrogen-high",
+      home,
+      cwd,
+      bundled,
+      run,
+    });
+    const sp = staleProj.find((c) => c.name === "skill")!;
+    expect(sp.ok).toBe(false);
+    expect(sp.detail).toContain(`${projSkill} is outdated (`);
+    expect(sp.detail).toContain("run agy-foreman install-skill --force --project");
+
+    const noBundle = await doctor({
+      nodeVersion: "v22.1.0",
+      model: "gemini-4-hydrogen-high",
+      home,
+      cwd,
+      bundled: undefined,
+      run,
+    });
+    expect(noBundle.find((c) => c.name === "skill")).toEqual({
+      name: "skill",
+      ok: true,
+      detail: "bundled skill not found, not checked",
+    });
   });
 });
 

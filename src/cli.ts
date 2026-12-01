@@ -1,6 +1,5 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CONFIG_FILE, loadConfig, loadRuntimeConfig, type Effort } from "./config.js";
@@ -23,8 +22,9 @@ import { installGauges, type InstallGaugesDeps } from "./gauges/install.js";
 import { claudeSettingsPath, currentStatusLineCommand } from "./gauges/settings.js";
 import { PROMPT, MANUAL, parseChoice, type Choice } from "./gauges/text.js";
 import { quotaFile, refreshQuota, startQuotaRefresher } from "./usage-quota.js";
+import { bundledSkillDir, installSkill, skillDrift } from "./skill-install.js";
 
-export const VERSION = "0.3.0";
+export const VERSION = "0.3.1";
 
 const HELP = `agy-foreman ${VERSION}: hand plan tasks from Claude Code to Gemini, merge only what passes your tests
 
@@ -32,8 +32,8 @@ Usage: agy-foreman <command>
 
   serve                 run the MCP server over stdio (default)
   init                  write .agy-foreman.json for this repo
-  doctor                check node, git, agy and the agy login
-  install-skill         install the delegation skill (--project for this repo only)
+  doctor                check node, git, agy, the agy login and any installed skill
+  install-skill         install or update the delegation skill (--project, --force)
   wait <job>            block until a job ends (exit 0 passed, 1 failed, 2 quota, 3 error)
   watch [job]           show live progress
   apply <plan> <step>   write the files a plan step spells out in full, then run the tests (--dry-run)
@@ -165,6 +165,9 @@ export async function doctor(d: {
   effort?: Effort;
   agyPath?: string;
   nodeVersion: string;
+  home?: string;
+  cwd?: string;
+  bundled?: string;
 }): Promise<DoctorCheck[]> {
   const agy = d.agyPath ?? "agy";
   const checks: DoctorCheck[] = [];
@@ -238,6 +241,53 @@ export async function doctor(d: {
     ok: gitOk,
     detail: gitDetail,
   });
+
+  // 5. skill (optional; if installed, must match the bundled copy ignoring learned lessons)
+  if (!d.bundled) {
+    checks.push({
+      name: "skill",
+      ok: true,
+      detail: "bundled skill not found, not checked",
+    });
+  } else {
+    const candidates: Array<{ target: string; fix: string }> = [];
+    if (d.home) {
+      candidates.push({
+        target: path.join(d.home, ".claude", "skills", "gemini-delegation"),
+        fix: "agy-foreman install-skill --force",
+      });
+    }
+    if (d.cwd) {
+      const projectTarget = path.join(d.cwd, ".claude", "skills", "gemini-delegation");
+      if (!candidates.some((c) => path.resolve(c.target) === path.resolve(projectTarget))) {
+        candidates.push({
+          target: projectTarget,
+          fix: "agy-foreman install-skill --force --project",
+        });
+      }
+    }
+    const installed = candidates.filter((c) => existsSync(c.target));
+    if (installed.length === 0) {
+      checks.push({
+        name: "skill",
+        ok: true,
+        detail: "not installed (optional: agy-foreman install-skill)",
+      });
+    } else {
+      const outdated: string[] = [];
+      for (const c of installed) {
+        const drift = skillDrift(d.bundled, c.target);
+        if (drift.length > 0) {
+          outdated.push(`${c.target} is outdated (${drift.join(", ")}); run ${c.fix}`);
+        }
+      }
+      checks.push(
+        outdated.length === 0
+          ? { name: "skill", ok: true, detail: "up to date" }
+          : { name: "skill", ok: false, detail: outdated.join("; ") },
+      );
+    }
+  }
 
   return checks;
 }
@@ -455,11 +505,15 @@ export async function main(argv: string[], io: Io): Promise<number> {
 
   if (cmd === "doctor") {
     const cfg = loadConfig({ repoRoot: io.cwd, env: io.env });
+    const home = io.env.USERPROFILE || io.env.HOME || "";
     const checks = await doctor({
       nodeVersion: process.version,
       model: cfg.project.model,
       effort: cfg.project.effort,
       agyPath: loadRuntimeConfig(io.env).agyPath,
+      home,
+      cwd: io.cwd,
+      bundled: bundledSkillDir(io.env, io.cwd),
       run: (args, timeoutMs) => runCommand(args, { cwd: io.cwd, env: io.env, timeoutMs }),
     });
     for (const c of checks) {
@@ -470,36 +524,36 @@ export async function main(argv: string[], io: Io): Promise<number> {
   }
 
   if (cmd === "install-skill") {
-    let srcDir = io.env.FOREMAN_SKILL_SRC;
+    const srcDir = bundledSkillDir(io.env, io.cwd);
     if (!srcDir) {
-      const candidate = path.resolve(
-        path.dirname(fileURLToPath(import.meta.url)),
-        "../skills/gemini-delegation",
+      io.err(
+        `skill source not found${io.env.FOREMAN_SKILL_SRC ? `: ${io.env.FOREMAN_SKILL_SRC}` : ""}`,
       );
-      if (existsSync(candidate)) {
-        srcDir = candidate;
-      } else {
-        srcDir = path.join(io.cwd, "skills", "gemini-delegation");
-      }
-    }
-    if (!existsSync(srcDir)) {
-      io.err(`skill source not found: ${srcDir}`);
       return 1;
     }
 
     const isProject = argv.includes("--project");
+    const force = argv.includes("--force");
     const home = io.env.USERPROFILE || io.env.HOME || "";
     const target = isProject
       ? path.join(io.cwd, ".claude", "skills", "gemini-delegation")
       : path.join(home, ".claude", "skills", "gemini-delegation");
 
-    if (existsSync(target)) {
-      io.out(`already installed: ${target}`);
+    let res;
+    try {
+      res = installSkill({ src: srcDir, target, force });
+    } catch (e) {
+      io.err((e as Error).message);
       return 1;
     }
-
-    mkdirSync(path.dirname(target), { recursive: true });
-    cpSync(srcDir, target, { recursive: true });
+    if (res.result === "exists") {
+      io.out(`already installed: ${target} (run with --force to update it)`);
+      return 1;
+    }
+    if (res.result === "updated") {
+      io.out(`updated: ${target} (kept ${res.carried} learned lessons)`);
+      return 0;
+    }
     io.out(`installed: ${target}`);
     return 0;
   }
