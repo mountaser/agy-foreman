@@ -1,0 +1,118 @@
+# Gemini 4 Hydrogen migration: design
+
+Date: 2026-12-01
+Status: draft, revised after Opus review
+
+## Problem
+
+Google replaced Gemini 3.8 Flash in the Antigravity CLI with Gemini 4 Hydrogen and added a fourth effort tier, `xhigh`. `agy models` (agy 1.5.21) now lists exactly:
+
+- `gemini-4-hydrogen-low`
+- `gemini-4-hydrogen-medium`
+- `gemini-4-hydrogen-high`
+- `gemini-4-hydrogen-xhigh`
+
+The output is a `Fetching available models...` line, then `<slug><TAB><label>` lines in no fixed order. A call takes about 1.5 s.
+
+agy-foreman still defaults to `gemini-3.8-flash-high`, accepts only `low|medium|high` as effort, and calls the model "Gemini 3.8 Flash" in prompts, docs and the delegation skill. A job started today fails inside agy, after an approval has already been spent.
+
+## Goals
+
+1. Default to Gemini 4 Hydrogen and accept `xhigh` as an effort.
+2. Refuse a job whose model is unavailable before any approval or quota card is shown, with a reason Claude can act on.
+3. Update every user-facing mention of the old model name.
+
+## Non-goals
+
+- `max` effort. The agy `--effort` flag accepts it, but no model variant exists, so it stays rejected.
+- Switching to agy's separate `--effort` flag. The effort stays in the model name.
+- Auto-migrating old `.agy-foreman.json` values.
+- Editing dated plans and specs under `docs/superpowers`. They are history.
+
+## Constraints
+
+- agy encodes effort in the model name and rejects a separate `--effort` next to it (comment at `src/agy/run.ts:66-67`). The suffix scheme in `modelFor()` stays.
+- The default effort stays `high`. `xhigh` is opt-in per job.
+- A flaky `agy models` call must not block delegation.
+- Jobs run the agy binary from `deps.pipelineDeps.agyCommand` (`AGY_PATH`, `src/runtime.ts:72`). The availability check must use that same binary.
+
+## Design
+
+### 1. Model and effort
+
+- `EFFORTS` in `src/config.ts:5` becomes `["low", "medium", "high", "xhigh"]`.
+- The zod enum in `src/tool-inputs.ts:37` is built from `EFFORTS`, so the two cannot drift.
+- Default `model` in `src/config.ts:36` becomes `gemini-4-hydrogen-high`. Default `effort` stays `high`.
+- `modelFor()` in `src/agy/run.ts:69` strips `-(low|medium|high|xhigh)$` before it appends the effort. Without `xhigh` in the regex, `modelFor("gemini-4-hydrogen-xhigh", "low")` returns `gemini-4-hydrogen-xhigh-low`.
+- The comment at `src/agy/run.ts:66-67` is updated to the new model name and effort list.
+
+### 2. Model availability check
+
+New module `src/agy/models.ts` exports a small `ModelCatalog` class. One instance lives in `JobManagerDeps`, so state is per manager and tests do not share it.
+
+- The constructor takes the agy command and a runner. `listModels` runs `agy models` with a 10 s timeout and a hidden window on Windows (agy calls otherwise flash console windows, see `src/usage-quota.ts:84`).
+- Parsing: skip lines without a tab; for the rest, split on the first tab and trim the slug. This is the only parsing rule.
+- `check(model, effort)` resolves the slug with `modelFor()` and returns `{ ok: true }`, `{ ok: false, slug, available }` or `{ ok: "unknown" }`.
+- The catalog caches a successful listing for 10 minutes. On a miss against a cached listing it lists once more before it answers `ok: false`, so an agy upgrade during a long Claude session does not cause a false refusal.
+- A failed, timed-out or empty listing returns `ok: "unknown"` and is not cached. Callers treat `unknown` as pass, so the job proceeds as it does today.
+- The dep is optional in `JobManagerDeps`. Existing manager and start test setups that omit it behave as `unknown`.
+
+Call sites:
+
+- **`prepareStartJob` (`src/jobs/start.ts`).** The check runs right after the paused check and before `policy.check` (line 40), which can show the quota card. `deps.loadConfig(i.repoRoot)` (currently line 119) moves up to supply the model and effort. Dry runs are checked too, because a dry run can create a worktree (line 189). A failed check returns `{ type: "result", result: { state: "refused", reason } }`, like every other refusal in this function. The reason reads: model `<slug>` is not available in agy; available: `<list>`; edit `model` in `.agy-foreman.json`, or delete it to use the default, then retry.
+- **`agy_act followup` (`src/jobs/actions.ts:48`).** Follow-ups start a new run with `config.project.model` and bypass `prepareStartJob`, so the same check runs before the follow-up approval card and returns the same refusal.
+- **`agy_status` (`src/jobs/manager.ts:238-284`).** New field `model: { slug, available: true | false | "unknown", list? }`. It loads the repo config (status takes an optional repo, `src/server.ts:164`) and reads the catalog cache, listing only when the cache is empty.
+- **`doctor` (`src/cli.ts:198`).** It uses `ModelCatalog` with the resolved slug `modelFor(cfg.project.model, cfg.project.effort)` (currently the raw `cfg.project.model`, `cli.ts:455`). The "agy login" check gets two distinct messages: listing failed (not logged in or agy missing) and model missing from the list.
+
+### 3. Text and docs
+
+- `src/jobs/approver.ts:60,65`: "Gemini 3.8 Flash" becomes "Gemini 4 Hydrogen".
+- `skills/gemini-delegation/references/models.md`: new model table with an `xhigh` row (deep debugging after `high` has failed). The "Flash only" and "other models out of scope" paragraphs are rewritten for Hydrogen.
+- `skills/gemini-delegation/SKILL.md` lines 3, 8, 31 ("If Flash fails"), 51, 59 and 91 (model slugs and effort list).
+- `skills/gemini-delegation/references/routing.md` lines 3, 25 and 36, `prompting.md:3`, `known-issues.md:23` ("make Flash loop").
+- `README.md` lines 5, 18, 67, 137 (config table effort values) and 163 ("Gemini 3.8 Flash only").
+- `AGENTS.md` lines 7 and 20, and the `package.json` description.
+- A `CHANGELOG.md` entry, if the file exists.
+- `routing.md:19` quotes a measured "3.8M Gemini tokens" figure that is not a model name. It stays.
+- `.agy-foreman.json` in the repo sets no model, and `package-lock.json` "3.8.4" is prettier. Neither changes.
+
+### 4. Tests
+
+Updates:
+
+- `test/config.test.ts:51-53` asserts that `xhigh` is rejected. It flips to accepted, and `max` becomes the rejected value.
+- `test/agy/run.test.ts`: add an `xhigh` suffix case, and a `-xhigh` base replaced by `-low` through `modelFor` and `buildArgs`.
+- `test/jobs/approver.test.ts`, `test/skill.test.ts`, `test/tool-inputs.test.ts`, `test/cli.test.ts:140-158`. The doctor tests there feed `gemini-3.8-flash-high\tGemini 3.8 Flash (High)` and change with the shared parser.
+- `test/fixtures/fake-agy.mjs` gets a `models` subcommand that prints the live format. Without it, every fake-agy start test silently takes the `unknown` path.
+- `test/live/agy.live.test.ts:10,17` uses `gemini-4-hydrogen-low`.
+- Fixture-only model strings in `test/agy/stream.test.ts:9,82`, `test/jobs/incidents.test.ts:16`, `learning.test.ts:48`, `manager.test.ts:32` and `pipeline/gated-run.test.ts:57` are inert. They stay as they are.
+
+New, in `test/agy/models.test.ts`:
+
+- model present: `ok: true`
+- model absent: `ok: false` with the available slugs
+- miss against a stale cache refreshes the list once and then answers
+- listing fails or is empty: `unknown`, and the next call retries
+- a second call inside the TTL does not run `agy` again
+- the parser handles the live output order (high, xhigh, medium, low) and the `Fetching` line
+
+New, elsewhere:
+
+- `prepareStartJob` with an unavailable model returns `state: "refused"`, with no quota card, approval or worktree. The same holds for a dry run.
+- `agy_act followup` with an unavailable model returns the same refusal.
+- `agy_status` reports the `model` field.
+- `startShape.effort` accepts `xhigh` and rejects `max`, and agrees with `EFFORTS`.
+
+## Error handling
+
+| Case | Behaviour |
+| --- | --- |
+| Model not in `agy models` | `agy_start` and follow-up return `state: "refused"` with the reason above |
+| `agy models` fails, times out or is unparseable | Treated as `unknown`, not cached, job proceeds and may still fail inside agy as it does today |
+| Old `gemini-3.8-*` in config | Refused when the listing succeeds |
+| Invalid effort (`max`) | Rejected by the zod enum with the allowed list |
+
+## Risks
+
+- The `agy models` output format is not documented. The parser relies only on a tab between slug and label.
+- Quota consumption at `xhigh` is unknown. It is opt-in, and the skill documents it as a last resort after `high`.
