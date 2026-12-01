@@ -2,7 +2,7 @@
 
 All notable changes to agy-foreman. Versions follow [semver](https://semver.org/); the newest is first.
 
-## Unreleased
+## 0.3.0 - 2026-12-01
 
 ### Changed
 
@@ -12,6 +12,11 @@ All notable changes to agy-foreman. Versions follow [semver](https://semver.org/
 
 - **`xhigh` effort.** `effort` accepts `low`, `medium`, `high` or `xhigh`. `xhigh` is opt-in per job; the default stays `high`. `max` is still rejected: agy has no `max` model variant.
 - **Unavailable models are refused up front.** `agy_start` and follow-ups check the model against `agy models` before any quota card, approval or worktree, and return `state: "refused"` with the available slugs. If `agy models` fails, the job runs as before. `agy_status` reports the model and whether agy lists it, and `doctor` tells a missing model apart from a failed login.
+- `doctor` runs the agy binary from `AGY_PATH`, the same one jobs use.
+
+### Fixed
+
+- The result envelope's `model` is the variant that ran (for example `gemini-4-hydrogen-low`), not the configured base model.
 
 ## 0.2.4 - 2026-10-30
 
