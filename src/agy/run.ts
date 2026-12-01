@@ -63,12 +63,12 @@ const defaultDeps: RunDeps = {
 };
 
 /**
- * agy encodes the effort in the model name (gemini-3.8-flash-low/-medium/-high) and rejects a
- * separate --effort next to it, so the effort selects the model variant instead.
+ * agy encodes the effort in the model name (gemini-4-hydrogen-low/-medium/-high/-xhigh) and
+ * rejects a separate --effort next to it, so the effort selects the model variant instead.
  */
 export function modelFor(model: string, effort: Effort | undefined): string {
   if (!effort) return model;
-  return `${model.replace(/-(low|medium|high)$/, "")}-${effort}`;
+  return `${model.replace(/-(low|medium|high|xhigh)$/, "")}-${effort}`;
 }
 
 export function buildArgs(req: RunRequest, logPath: string): string[] {

@@ -66,6 +66,13 @@ describe("buildArgs", () => {
     expect(a).not.toContain("--effort");
     expect(a[a.indexOf("--model") + 1]).toBe("gemini-3.8-flash-low");
   });
+  it("handles the xhigh tier and replaces a stale -xhigh suffix", () => {
+    expect(modelFor("gemini-4-hydrogen-high", "xhigh")).toBe("gemini-4-hydrogen-xhigh");
+    expect(modelFor("gemini-4-hydrogen-xhigh", "low")).toBe("gemini-4-hydrogen-low");
+    expect(modelFor("gemini-4-hydrogen-xhigh", undefined)).toBe("gemini-4-hydrogen-xhigh");
+    const a = buildArgs(req("success", { model: "gemini-4-hydrogen-xhigh", effort: "low" }), "l");
+    expect(a[a.indexOf("--model") + 1]).toBe("gemini-4-hydrogen-low");
+  });
   it("adds opt-in flags", () => {
     const a = buildArgs(
       req("success", {
