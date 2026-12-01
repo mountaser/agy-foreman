@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { JobManager, type JobManagerDeps } from "../../src/jobs/manager.js";
@@ -7,6 +7,7 @@ import { JobStore } from "../../src/jobs/store.js";
 import { Ledger } from "../../src/jobs/ledger.js";
 import { FlagStore } from "../../src/jobs/flags.js";
 import { FakeApprover } from "../../src/jobs/approver.js";
+import { ModelCatalog } from "../../src/agy/models.js";
 import { parseProjectConfig, loadRuntimeConfig } from "../../src/config.js";
 import type { Envelope, JobSpec, PipelineDeps } from "../../src/pipeline/index.js";
 import { makeRepo, tmpRoot } from "../pipeline/repo.js";
@@ -740,5 +741,99 @@ describe("follow-up task text", () => {
     expect(specs[1].task).toContain("An earlier attempt at this task is already committed");
     expect(specs[1].task).toContain("6 !== 7 expected 7");
     expect(specs[1].task).toContain("Feedback:\nuse a*b+1");
+  });
+});
+
+describe("model availability", () => {
+  const LIVE =
+    "Fetching available models...\n" +
+    "gemini-4-hydrogen-high\tGemini 4 Hydrogen (High)\n" +
+    "gemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n";
+  /** A manager over the same deps as `base`, with a catalog whose `agy models` prints `stdout()`. */
+  function withModels(base: ReturnType<typeof setup>, stdout: () => string, code = 0) {
+    const models = new ModelCatalog({
+      agy: { command: "agy" },
+      run: async () => ({ code, stdout: stdout(), stderr: "", timedOut: false }),
+    });
+    return new JobManager({ ...base.deps, models });
+  }
+
+  it("refuses an unavailable model before the quota card, any approval or record", async () => {
+    const approver = new FakeApprover({ quota: "retry" });
+    const base = setup({ approver, config: { model: "gemini-3.8-flash-high" } });
+    await base.deps.flags.update((f) => {
+      f.cooldownUntil = "2026-10-17T13:00:00.000Z";
+    });
+    const m = withModels(base, () => LIVE);
+    const r = await m.start({ repoRoot: base.repo, kind: "implement", task: "Fix", estimate: EST });
+    expect(r).toEqual({
+      state: "refused",
+      reason:
+        'model gemini-3.8-flash-high is not available in agy; available: gemini-4-hydrogen-high, gemini-4-hydrogen-low; edit "model" in .agy-foreman.json, or delete it to use the default, then retry',
+    });
+    expect(approver.calls).toEqual([]);
+    expect(await base.deps.store.list()).toEqual([]);
+  });
+
+  it("refuses a dry run too, before its red-check worktree", async () => {
+    const base = setup({ config: { model: "gemini-3.8-flash-high" } });
+    const m = withModels(base, () => LIVE);
+    const r = await m.start({
+      repoRoot: base.repo,
+      kind: "implement",
+      task: "Do it",
+      dryRun: true,
+      contractTests: [{ path: "t.test.js", content: "throw new Error('red')" }],
+    });
+    expect(r.state).toBe("refused");
+    expect(readdirSync(base.deps.pipelineDeps.worktreeRoot)).toEqual([]);
+  });
+
+  it("checks the per-job effort variant", async () => {
+    const base = setup();
+    const m = withModels(base, () => LIVE);
+    expect(
+      await m.start({ repoRoot: base.repo, kind: "explore", task: "look", effort: "xhigh" }),
+    ).toMatchObject({
+      state: "refused",
+      reason: expect.stringContaining("model gemini-4-hydrogen-xhigh is not available"),
+    });
+    const r = await m.start({ repoRoot: base.repo, kind: "explore", task: "look", effort: "low" });
+    expect(r.state).toBe("running");
+    await m.idle();
+  });
+
+  it("lets the job through when agy models fails", async () => {
+    const base = setup({ config: { model: "gemini-3.8-flash-high" } });
+    const m = withModels(base, () => "", 1);
+    const r = await m.start({ repoRoot: base.repo, kind: "explore", task: "look" });
+    expect(r.state).toBe("running");
+    await m.idle();
+  });
+
+  it("refuses bad input before it runs agy models", async () => {
+    const base = setup();
+    let runs = 0;
+    const models = new ModelCatalog({
+      agy: { command: "agy" },
+      run: async () => {
+        runs++;
+        return { code: 0, stdout: LIVE, stderr: "", timedOut: false };
+      },
+    });
+    const m = new JobManager({ ...base.deps, models });
+    expect(
+      await m.start({
+        repoRoot: base.repo,
+        kind: "implement",
+        plan: { file: "missing.md", step: 1 },
+        estimate: EST,
+      }),
+    ).toEqual({ state: "refused", reason: "plan file not found: missing.md" });
+    expect(await m.start({ repoRoot: base.repo, kind: "implement", estimate: EST })).toEqual({
+      state: "refused",
+      reason: "task is required when plan is not specified",
+    });
+    expect(runs).toBe(0);
   });
 });

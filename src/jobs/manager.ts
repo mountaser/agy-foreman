@@ -15,6 +15,7 @@ import { handleAct, startFollowup, type ActionsContext } from "./actions.js";
 import { DelegationPolicy, PlanGrants } from "./policy.js";
 import { JobScheduler } from "./scheduler.js";
 import type { ContractTest } from "../pipeline/contract.js";
+import type { ModelCatalog } from "../agy/models.js";
 
 export { compactRecord, firstOpenItem };
 
@@ -97,6 +98,8 @@ export interface JobManagerDeps {
   skillDir?: (repoRoot: string) => string | undefined;
   /** Wait before resuming a job cut off by a service error. Default 60 000; tests use 0. */
   infraRetryDelayMs?: number;
+  /** Checks the model against `agy models` before a job costs anything. Absent: no check. */
+  models?: ModelCatalog;
 }
 
 export class JobManager {

@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { run } from "./agy/index.js";
+import { ModelCatalog } from "./agy/models.js";
 import { loadConfig, loadRuntimeConfig } from "./config.js";
 import { RepoApprover, type Approver } from "./jobs/approver.js";
 import { FlagStore } from "./jobs/flags.js";
@@ -13,6 +14,7 @@ import { countPlanSteps } from "./jobs/plan.js";
 import { JobStore } from "./jobs/store.js";
 import { jobsDir, stateDir, statusFile, worktreeRoot } from "./paths.js";
 import { runJob } from "./pipeline/index.js";
+import { runCommand } from "./pipeline/exec.js";
 import { repoHash } from "./pipeline/worktree.js";
 import { diffStat } from "./snapshot/diff.js";
 import { SnapshotWriter } from "./snapshot/writer.js";
@@ -79,6 +81,10 @@ export function createRuntime(o: {
     },
     loadConfig: (repoRoot: string) => loadConfig({ repoRoot, env: o.env }),
     now: () => new Date(),
+    models: new ModelCatalog({
+      agy: { command: runtimeCfg.agyPath },
+      run: (argv, timeoutMs) => runCommand(argv, { cwd: o.cwd, env: o.env, timeoutMs }),
+    }),
     lessons: (repoRoot: string) => ({
       project: new LessonStore(path.join(repoRoot, ".agy-foreman", "lessons.json")),
       global: new LessonStore(path.join(sDir, "lessons.json")),

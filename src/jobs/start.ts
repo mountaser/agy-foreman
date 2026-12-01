@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { buildArgs } from "../agy/run.js";
+import { refuseUnavailable } from "../agy/models.js";
 import { MISSING_TEST_COMMAND, type Config } from "../config.js";
 import { renderBrief, RUN_PROMPT } from "../pipeline/brief.js";
 import { addContractTests, redCheck, type ContractTest } from "../pipeline/contract.js";
@@ -36,16 +37,7 @@ export async function prepareStartJob(
   const policy = modules?.policy ?? new DelegationPolicy(deps.flags, deps.approver, deps.now);
   const grants = modules?.grants ?? new PlanGrants(deps.flags, deps.now);
 
-  // 1-2. Policy check
-  const check = await policy.check(i.repoRoot);
-  if (!check.ok) {
-    return {
-      type: "result",
-      result: check.result,
-    };
-  }
-
-  // 3. Resolve the task
+  // 1. Resolve the task
   let task: string;
   let title: string;
   let contractTests: ContractTest[] | undefined;
@@ -108,6 +100,24 @@ export async function prepareStartJob(
     contractTests = i.kind === "explore" ? undefined : i.contractTests;
   }
 
+  // 2. Model check, before the quota card, any approval or worktree (dry runs included).
+  const config = deps.loadConfig(i.repoRoot);
+  const unavailable = await refuseUnavailable(
+    deps.models,
+    config.project.model,
+    i.effort ?? config.project.effort,
+  );
+  if (unavailable) return { type: "result", result: unavailable };
+
+  // 3. Policy check (paused, cooldown quota card)
+  const check = await policy.check(i.repoRoot);
+  if (!check.ok) {
+    return {
+      type: "result",
+      result: check.result,
+    };
+  }
+
   const lessonTags = tagsFor({ files: planFiles, kind: i.kind });
   let lessonsInjected: string[] = [];
   if (deps.lessons) {
@@ -116,7 +126,6 @@ export async function prepareStartJob(
   }
 
   // 4. Token gate (implement only, skipped on dry run)
-  const config = deps.loadConfig(i.repoRoot);
   // The pipeline refuses such a job in milliseconds; say so before an approval card is shown.
   const timeoutSec =
     i.timeoutSec ?? (await defaultTimeoutSec(deps, i.kind, config.runtime.defaultTimeoutSec));
