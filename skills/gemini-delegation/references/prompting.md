@@ -1,6 +1,6 @@
 # Prompting: Writing the Brief
 
-When delegating to Gemini 3.8 Flash in headless mode, the generated brief file (`.agy-task/brief.md`) is everything Gemini knows. There is no prior conversation history or interactive steering.
+When delegating to Gemini 4 Hydrogen in headless mode, the generated brief file (`.agy-task/brief.md`) is everything Gemini knows. There is no prior conversation history or interactive steering.
 
 ## XML Structure
 

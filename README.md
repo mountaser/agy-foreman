@@ -2,7 +2,7 @@
 
 # agy-foreman
 
-Hand plan tasks from Claude Code to Gemini 3.8 Flash as headless, CI-style runs of the Antigravity CLI, and merge only what passes your tests.
+Hand plan tasks from Claude Code to Gemini 4 Hydrogen as headless, CI-style runs of the Antigravity CLI, and merge only what passes your tests.
 
 [![CI](https://github.com/mountaser/agy-foreman/actions/workflows/ci.yml/badge.svg)](https://github.com/mountaser/agy-foreman/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -15,7 +15,7 @@ agy 🟢🟢🟢🟢🟢🟢🔵 6/7 tasks · #7 You shall not pass · › runni
 
 _The Claude Code status line while Gemini works on the last task of a plan. Each task gets a marker: done, running, failed or not started._
 
-agy-foreman lets Claude Code hand tasks from a plan to Gemini 3.8 Flash through Google's `agy` CLI. Each task runs in agy's headless mode, which Google's docs describe for scripting and CI, and is treated like a CI job: one non-interactive `agy -p` run with a fixed brief, in its own git worktree. The server then runs your tests on the result, and only branches that pass get merged.
+agy-foreman lets Claude Code hand tasks from a plan to Gemini 4 Hydrogen through Google's `agy` CLI. Each task runs in agy's headless mode, which Google's docs describe for scripting and CI, and is treated like a CI job: one non-interactive `agy -p` run with a fixed brief, in its own git worktree. The server then runs your tests on the result, and only branches that pass get merged.
 
 It works with plans written by [Superpowers](https://github.com/obra/superpowers) and changes written with [OpenSpec](https://github.com/Fission-AI/OpenSpec), as well as one-off tasks.
 
@@ -64,7 +64,7 @@ flowchart LR
     J --> P[Pipeline]
     subgraph P[Pipeline: one job]
       direction TB
-      W[worktree + setup] --> R[contract tests<br/>must fail] --> B[brief + skills<br/>+ tool-call gate] --> A[agy -p<br/>Gemini 3.8 Flash] --> V[server-side verify] --> M[commit + merge check]
+      W[worktree + setup] --> R[contract tests<br/>must fail] --> B[brief + skills<br/>+ tool-call gate] --> A[agy -p<br/>Gemini 4 Hydrogen] --> V[server-side verify] --> M[commit + merge check]
     end
     P -- envelope --> J
     J -- wake --> C
@@ -134,7 +134,7 @@ When a job fails, the failure is recorded as an incident and Claude writes a one
 | `unknown_commands`   | `deny`        | `deny`, `allow` or `ask_user`                 |
 | `protected_paths`    | test globs    | Files Gemini may not change                   |
 | `approval`           | `per_plan`    | `per_plan` or `per_task`                      |
-| `effort`             | `high`        | `low`, `medium` or `high`                     |
+| `effort`             | `high`        | `low`, `medium`, `high` or `xhigh`            |
 | `max_concurrent`     | `2`           | Jobs at once                                  |
 | `max_runs_per_hour`  | `10`          | Hourly cap                                    |
 | `refuse_ratio`       | `1.5`         | When delegating costs more than doing it      |
@@ -160,7 +160,7 @@ While jobs run, agy-foreman keeps `status.json` in its state folder up to date (
 
 ## Limitations
 
-- **Gemini 3.8 Flash only**, with effort `low`, `medium` or `high`. Other models in agy need plans that this project doesn't target.
+- **Gemini 4 Hydrogen only**, with effort `low`, `medium`, `high` or `xhigh`. A model that `agy models` does not list is refused before any approval. Other models in agy need plans that this project doesn't target.
 - **Implement jobs need a test command.** Without a machine check there is nothing to verify, so the skill tells Claude not to delegate.
 - **agy starts your global agy MCP servers on every run.** The gate denies Gemini access to them, but they still start up. agy has no per-run switch to turn this off.
 

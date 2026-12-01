@@ -1,11 +1,11 @@
 ---
 name: gemini-delegation
-description: Delegate well-specified, test-verifiable coding work to Gemini 3.8 Flash through the agy-foreman MCP tools (agy_start, agy_get, agy_act, agy_status), and review the verified result. Use when executing implementation plans, bulk mechanical changes or large-codebase exploration where a machine check exists. Do not use for design decisions, small edits or tasks without tests.
+description: Delegate well-specified, test-verifiable coding work to Gemini 4 Hydrogen through the agy-foreman MCP tools (agy_start, agy_get, agy_act, agy_status), and review the verified result. Use when executing implementation plans, bulk mechanical changes or large-codebase exploration where a machine check exists. Do not use for design decisions, small edits or tasks without tests.
 ---
 
 # Gemini Delegation Skill
 
-Delegate well-specified, machine-verifiable coding work to Gemini 3.8 Flash in headless mode via `agy-foreman`.
+Delegate well-specified, machine-verifiable coding work to Gemini 4 Hydrogen in headless mode via `agy-foreman`.
 The orchestrator writes contract tests up front, isolates work in an external git worktree, and reviews the server-verified result.
 
 ## The 4 Tools & When to Call Them
@@ -28,7 +28,7 @@ The orchestrator writes contract tests up front, isolates work in an external gi
 2. **Contract Tests First**: Every implementation task needs a machine check. Prefer orchestrator-written contract tests (`contract_tests`, or test code in the plan step): the server commits them on the base and they must fail there before Gemini starts. Existing tests that already cover the change also count. No check, no delegation.
 3. **Async Background Waiting**: Right after calling `agy_start`, launch `agy-foreman wait <job_id>` as a background command (`run_in_background: true`). End your turn immediately or work on unrelated tasks. Never poll in a foreground loop.
 4. **Isolate Scope**: Do not edit files within the delegated task's scope in the host repository while Gemini is executing.
-5. **Two Strikes Rule**: If Flash fails the same task twice, take it back or split it into smaller tasks.
+5. **Two Strikes Rule**: If Gemini fails the same task twice, take it back or split it into smaller tasks.
 6. **Never Delegate Grep or Trivial Changes**: Never delegate grep searches, regex queries, file listings, or small edits under 60 lines. Keep them on the orchestrator.
 7. **Quota Exhaustion**: If quota is hit, present the user with the quota card options: `Retry now`, `Continue without Gemini`, or `Wait for reset`. Never decide autonomously.
 8. **Learn from Every Failure**: After any failed run or task requiring follow-ups, reflect and record an actionable lesson using `agy_act(job_id, action: "lesson")`.
@@ -56,7 +56,7 @@ Step 2: Start with Plan & Contract Test
     }
   })`
   -> The user sees the plan approval card on the first step:
-     "Delegate plan 'Auth Implementation' to Gemini 3.8 Flash? [Approve plan] [Deny]"
+     "Delegate plan 'Auth Implementation' to Gemini 4 Hydrogen? [Approve plan] [Deny]"
   -> User approves once per plan.
   -> Tool returns `{ "job_id": "t-7f3a", "wait_hint": "..." }`.
 
@@ -88,7 +88,7 @@ Step 5: Review & Finalize (or Follow-up)
 
 ## Detailed Reference Guides
 
-- [Models Guide](references/models.md) - Model selection (`gemini-3.8-flash-high`, `gemini-3.8-flash-medium`, effort levels `low`, `medium`, `high`).
+- [Models Guide](references/models.md) - Model selection (`gemini-4-hydrogen-high`, `gemini-4-hydrogen-medium`, effort levels `low`, `medium`, `high`, `xhigh`).
 - [Routing Heuristics](references/routing.md) - When to delegate vs keep on the orchestrator, token gate rules.
 - [Prompting & Brief Construction](references/prompting.md) - XML brief structure, rules, and avoiding pitfalls.
 - [Known Issues & Workarounds](references/known-issues.md) - Headless agy live-verified behaviors and safety mitigations.

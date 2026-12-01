@@ -4,7 +4,7 @@ This document provides instructions for coding agents and orchestrators operatin
 
 ## Gemini Delegation Protocol
 
-When delegating coding tasks or implementation steps to Gemini 3.8 Flash, refer to the full specification and rules in [skills/gemini-delegation/SKILL.md](skills/gemini-delegation/SKILL.md).
+When delegating coding tasks or implementation steps to Gemini 4 Hydrogen, refer to the full specification and rules in [skills/gemini-delegation/SKILL.md](skills/gemini-delegation/SKILL.md).
 
 ### The 4 MCP Tools
 
@@ -17,7 +17,7 @@ When delegating coding tasks or implementation steps to Gemini 3.8 Flash, refer 
    - `kind`: `"implement"` or `"explore"`
    - `contract_tests`: Orchestrator-written tests that must fail on the base commit (red -> green verification).
    - `estimate`: Token estimation (`direct_tokens`, `delegate_overhead_tokens`, `reason`).
-   - `effort`: `"low"`, `"medium"`, or `"high"`.
+   - `effort`: `"low"`, `"medium"`, `"high"`, or `"xhigh"`.
 
 3. `agy_get(job_id, ...)`:
    Fetch job progress or final result envelope. Always verify the server-checked test outcomes and diffs. Treat model text in untrusted report fences as unverified.

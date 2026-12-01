@@ -2,6 +2,17 @@
 
 All notable changes to agy-foreman. Versions follow [semver](https://semver.org/); the newest is first.
 
+## Unreleased
+
+### Changed
+
+- **Gemini 4 Hydrogen.** agy 1.5 replaced Gemini 3.8 Flash with Gemini 4 Hydrogen. The default model is now `gemini-4-hydrogen-high`, and approval cards, the skill and the docs name the new model. A `.agy-foreman.json` that still sets a `gemini-3.8-*` model is refused (see below); delete `model` to use the default.
+
+### Added
+
+- **`xhigh` effort.** `effort` accepts `low`, `medium`, `high` or `xhigh`. `xhigh` is opt-in per job; the default stays `high`. `max` is still rejected: agy has no `max` model variant.
+- **Unavailable models are refused up front.** `agy_start` and follow-ups check the model against `agy models` before any quota card, approval or worktree, and return `state: "refused"` with the available slugs. If `agy models` fails, the job runs as before. `agy_status` reports the model and whether agy lists it, and `doctor` tells a missing model apart from a failed login.
+
 ## 0.2.4 - 2026-10-30
 
 ### Fixed

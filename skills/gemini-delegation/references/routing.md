@@ -1,6 +1,6 @@
 # Routing: Gemini or Orchestrator?
 
-The orchestrator must route tasks deliberately. Delegating to Gemini 3.8 Flash saves orchestrator context and tokens only when tasks are well-bounded and verifiable.
+The orchestrator must route tasks deliberately. Delegating to Gemini 4 Hydrogen saves orchestrator context and tokens only when tasks are well-bounded and verifiable.
 
 ## When to Keep on the Orchestrator
 
@@ -22,7 +22,7 @@ If a plan step spells out its files and tests in full, Gemini would only retype 
 
 Gemini does not write plans: a plan is design work and has no machine check. Use `explore` jobs to collect cited facts (exports, signatures, test names), then write the plan from them. Keep implementation bodies out of the plan where Gemini has real code to write, so the delegated step is work and not transcription.
 
-## When to Delegate to Gemini 3.8 Flash
+## When to Delegate to Gemini 4 Hydrogen
 
 Delegate tasks that satisfy these criteria:
 
@@ -33,7 +33,7 @@ Delegate tasks that satisfy these criteria:
 
 ## The Two Strikes Rule
 
-If Gemini 3.8 Flash fails a delegated task twice (or requires two rounds of corrective follow-ups without passing), **stop delegating that task**. The result shows `attempt` and, on a failed second try, a hint. If a job shows no file edits after about five minutes, cancel it and do the work directly. Take the work back onto the orchestrator, or split the task into significantly smaller, simpler sub-tasks.
+If Gemini 4 Hydrogen fails a delegated task twice (or requires two rounds of corrective follow-ups without passing), **stop delegating that task**. The result shows `attempt` and, on a failed second try, a hint. If a job shows no file edits after about five minutes, cancel it and do the work directly. Take the work back onto the orchestrator, or split the task into significantly smaller, simpler sub-tasks.
 
 ## Token Gate & Estimation
 
