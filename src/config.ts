@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 
-export const EFFORTS = ["low", "medium", "high"] as const;
+export const EFFORTS = ["low", "medium", "high", "xhigh"] as const;
 export type Effort = (typeof EFFORTS)[number];
 export const CONFIG_FILE = ".agy-foreman.json";
 /** Shown wherever an implement job cannot run because the repo has no `test_command`. */
@@ -33,7 +33,7 @@ const projectSchema = z
         "**/*.test.*",
         "**/conftest.py",
       ]),
-    model: z.string().min(1).default("gemini-3.8-flash-high"),
+    model: z.string().min(1).default("gemini-4-hydrogen-high"),
     effort: z.enum(EFFORTS).default("high"),
     gate: z.enum(["elicitation", "client"]).default("elicitation"),
     // "auto" is reserved for a future fully automatic mode and deliberately rejected in v0.1.

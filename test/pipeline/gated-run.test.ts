@@ -54,7 +54,7 @@ describe("gated run", () => {
     for (const env of [noTests, setupFailed]) {
       expect(env).toMatchObject({
         conversationId: "c-1",
-        model: "gemini-3.8-flash-high",
+        model: "gemini-4-hydrogen-high",
         skillsUsed: [],
         deniedCommands: [],
         guardEvents: [],

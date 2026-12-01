@@ -11,7 +11,7 @@ import {
 describe("parseProjectConfig", () => {
   it("applies defaults to an empty object", () => {
     const c = parseProjectConfig({});
-    expect(c.model).toBe("gemini-3.8-flash-high");
+    expect(c.model).toBe("gemini-4-hydrogen-high");
     expect(c.effort).toBe("high");
     expect(c.gate).toBe("elicitation");
     expect(c.approval).toBe("per_plan");
@@ -48,9 +48,10 @@ describe("parseProjectConfig", () => {
     expect(c.refuseRatio).toBe(2);
   });
 
-  it("rejects efforts other than low, medium, high", () => {
+  it("accepts low, medium, high and xhigh, and rejects max", () => {
+    expect(parseProjectConfig({ effort: "xhigh" }).effort).toBe("xhigh");
     expect(() => parseProjectConfig({ effort: "max" })).toThrow(ConfigError);
-    expect(() => parseProjectConfig({ effort: "xhigh" })).toThrow(/effort/);
+    expect(() => parseProjectConfig({ effort: "max" })).toThrow(/effort/);
   });
 
   it("accepts per_task approval and rejects the reserved auto mode", () => {
@@ -116,7 +117,7 @@ describe("loadConfig", () => {
   });
   it("uses defaults when the file is missing", () => {
     const cfg = loadConfig({ repoRoot: "/repo", env: {}, readFile: () => undefined });
-    expect(cfg.project.model).toBe("gemini-3.8-flash-high");
+    expect(cfg.project.model).toBe("gemini-4-hydrogen-high");
   });
   it("reports invalid JSON as ConfigError", () => {
     expect(() => loadConfig({ repoRoot: "/r", env: {}, readFile: () => "{nope" })).toThrow(

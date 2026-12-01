@@ -1,8 +1,18 @@
 import { describe, it, expect } from "vitest";
 import { z } from "zod";
 import { actShape, parseActInput, startShape, toStartInput } from "../src/tool-inputs.js";
+import { EFFORTS } from "../src/config.js";
 
 describe("tool inputs", () => {
+  it("takes the effort list from EFFORTS: xhigh is accepted, max is not", () => {
+    const s = z.object(startShape);
+    expect(s.parse({ kind: "explore", task: "t", effort: "xhigh" }).effort).toBe("xhigh");
+    for (const effort of EFFORTS) {
+      expect(s.parse({ kind: "explore", task: "t", effort }).effort).toBe(effort);
+    }
+    expect(() => s.parse({ kind: "explore", task: "t", effort: "max" })).toThrow();
+  });
+
   it("maps agy_start arguments, including timeout_sec, to the domain input", () => {
     const args = z.object(startShape).parse({
       kind: "implement",

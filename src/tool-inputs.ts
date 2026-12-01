@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { EFFORTS } from "./config.js";
 import type { ActInput, StartInput } from "./jobs/manager.js";
 
 /** zod raw shapes passed to registerTool as inputSchema (same fields and descriptions as today,
@@ -34,7 +35,7 @@ export const startShape = {
     })
     .optional()
     .describe("Token estimate"),
-  effort: z.enum(["low", "medium", "high"]).optional().describe("Effort level"),
+  effort: z.enum(EFFORTS).optional().describe("Effort level"),
   dry_run: z.boolean().optional().describe("Dry run flag"),
   base_ref: z.string().optional().describe("Base git ref"),
 } satisfies z.ZodRawShape;
