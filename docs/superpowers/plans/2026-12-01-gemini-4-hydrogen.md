@@ -17,10 +17,11 @@ Source: [docs/superpowers/specs/2026-12-01-gemini-4-hydrogen-design.md](../specs
 - Default `model` = `gemini-4-hydrogen-high`. Default `effort` stays `high`.
 - The effort stays in the model name (`modelFor()`); never pass `--effort` to agy.
 - `agy models` runs with a 10 s timeout (`10_000` ms) through `runCommand` (hidden window on Windows), using the same binary as jobs (`deps.pipelineDeps.agyCommand`, `AGY_PATH`).
-- Successful listing cached 10 minutes (`600_000` ms). A miss against a cached listing re-lists once. Failed, timed-out or empty listings are not cached and count as `unknown`, which never blocks.
+- Successful listing cached 10 minutes (`MODELS_TTL_MS = 600_000`). A miss against a cached listing re-lists once, and only when that listing is at least a minute old (`MODELS_REFRESH_MS = 60_000`), so a bad model costs at most one `agy models` run a minute. A failed refresh keeps the old listing and restarts its age, so a broken agy is retried at most once a minute too. Checks made while a listing is running share it. Failed, timed-out or empty listings are not cached and count as `unknown`, which never blocks.
+- The model check in `agy_start` runs after task resolution (cheap local refusals such as "plan file not found" stay first and cost no `agy models` run) and before `policy.check` (paused check and quota card), the token gate, any approval and any worktree.
 - Refusal reason, verbatim: `model <slug> is not available in agy; available: <comma-separated list>; edit "model" in .agy-foreman.json, or delete it to use the default, then retry`
 - Do not edit dated files under `docs/superpowers` other than this plan. `routing.md:19` ("3.8M Gemini tokens") stays.
-- Fixture-only model strings in `test/agy/stream.test.ts`, `test/jobs/incidents.test.ts`, `test/jobs/learning.test.ts`, `test/jobs/manager.test.ts` (envelope), `test/pipeline/gated-run.test.ts` stay as they are.
+- Fixture-only model strings in `test/agy/stream.test.ts`, `test/jobs/incidents.test.ts`, `test/jobs/learning.test.ts`, `test/jobs/manager.test.ts` (envelope) stay as they are. `test/pipeline/gated-run.test.ts:57` is not inert: its envelope model comes from the default config, so Task 1 updates it.
 - Code style: 2-space indent, Prettier. Run `npx prettier --write <files>` on touched files before each commit. `npm run test:ci` (tsc + prettier check on `src test` + vitest) must pass after every task.
 
 ## File map
@@ -49,7 +50,7 @@ Source: [docs/superpowers/specs/2026-12-01-gemini-4-hydrogen-design.md](../specs
 
 - Modify: `src/config.ts:5` and `src/config.ts:36`
 - Modify: `src/tool-inputs.ts:1-2` (imports) and `src/tool-inputs.ts:37`
-- Test: `test/config.test.ts:14`, `test/config.test.ts:51-54`, `test/config.test.ts:119`, `test/tool-inputs.test.ts`
+- Test: `test/config.test.ts:14`, `test/config.test.ts:51-54`, `test/config.test.ts:119`, `test/tool-inputs.test.ts`, `test/pipeline/gated-run.test.ts:57`
 
 **Interfaces:**
 
@@ -98,10 +99,18 @@ and add inside `describe("tool inputs", ...)`:
   });
 ```
 
+In `test/pipeline/gated-run.test.ts`, line 57 (inside `builds early-return envelopes with the same shared fields`) becomes:
+
+```ts
+        model: "gemini-4-hydrogen-high",
+```
+
+That test builds its spec with `parseProjectConfig(config)` and no `model` (line 23), and the envelope copies `spec.config.model` (`src/pipeline/gated-run.ts:203`), so it follows the new default.
+
 - [ ] **Step 2: Run the tests to verify they fail**
 
-Run: `npx vitest run test/config.test.ts test/tool-inputs.test.ts`
-Expected: FAIL. `applies defaults` expects `gemini-4-hydrogen-high`, received `gemini-3.8-flash-high`; `accepts low, medium, high and xhigh` throws `ConfigError`; the tool-inputs test throws a ZodError on `xhigh`.
+Run: `npx vitest run test/config.test.ts test/tool-inputs.test.ts test/pipeline/gated-run.test.ts`
+Expected: FAIL. `applies defaults` expects `gemini-4-hydrogen-high`, received `gemini-3.8-flash-high`; `accepts low, medium, high and xhigh` throws `ConfigError`; the tool-inputs test throws a ZodError on `xhigh`; `builds early-return envelopes` expects `model: "gemini-4-hydrogen-high"`, received `gemini-3.8-flash-high`.
 
 - [ ] **Step 3: Implement**
 
@@ -131,19 +140,19 @@ import { EFFORTS } from "./config.js";
 
 - [ ] **Step 4: Run the tests and the type check**
 
-Run: `npx vitest run test/config.test.ts test/tool-inputs.test.ts && npx tsc --noEmit`
+Run: `npx vitest run test/config.test.ts test/tool-inputs.test.ts test/pipeline/gated-run.test.ts && npx tsc --noEmit`
 Expected: all tests PASS, tsc prints nothing and exits 0.
 
 - [ ] **Step 5: Run the full suite**
 
 Run: `npm run test:ci`
-Expected: exit 0 (no other test depends on the default model string).
+Expected: exit 0. The only tests that read the default model are `test/config.test.ts:14,119` and `test/pipeline/gated-run.test.ts:57`, all updated in Step 1. The other `gemini-3.8-flash-high` strings in `test/` (stream, incidents, learning, manager envelopes, run.test requests) are literals the tests pass in themselves.
 
 - [ ] **Step 6: Commit**
 
 ```bash
-npx prettier --write src/config.ts src/tool-inputs.ts test/config.test.ts test/tool-inputs.test.ts
-git add src/config.ts src/tool-inputs.ts test/config.test.ts test/tool-inputs.test.ts
+npx prettier --write src/config.ts src/tool-inputs.ts test/config.test.ts test/tool-inputs.test.ts test/pipeline/gated-run.test.ts
+git add src/config.ts src/tool-inputs.ts test/config.test.ts test/tool-inputs.test.ts test/pipeline/gated-run.test.ts
 git commit -m "feat: accept xhigh effort and default to gemini-4-hydrogen-high"
 ```
 
@@ -226,6 +235,7 @@ git commit -m "fix: modelFor replaces an -xhigh suffix instead of appending to i
 ```ts
 export const MODELS_TIMEOUT_MS = 10_000;
 export const MODELS_TTL_MS = 600_000;
+export const MODELS_REFRESH_MS = 60_000;
 export type ModelRunner = (argv: string[], timeoutMs: number) => Promise<ExecResult>;
 export type ModelCheck =
   | { ok: true; slug: string }
@@ -342,18 +352,56 @@ describe("ModelCatalog", () => {
     expect(calls).toHaveLength(2);
   });
 
-  it("re-lists once on a miss against the cache before it says not ok", async () => {
+  it("re-lists on a miss only when the cached listing is at least a minute old", async () => {
     const onlyHigh = ok("Fetching available models...\ngemini-4-hydrogen-high\tHigh\n");
-    const { c, calls } = catalog([onlyHigh, ok(LIVE)]);
+    const { c, calls, advance } = catalog([onlyHigh, ok(LIVE)]);
     expect((await c.check("gemini-4-hydrogen-high", "high")).ok).toBe(true);
+    advance(59_999);
+    expect(await c.check("gemini-4-hydrogen-high", "xhigh")).toEqual({
+      ok: false,
+      slug: "gemini-4-hydrogen-xhigh",
+      available: ["gemini-4-hydrogen-high"],
+    });
+    expect(calls).toHaveLength(1);
+    advance(1);
     expect((await c.check("gemini-4-hydrogen-high", "xhigh")).ok).toBe(true);
     expect(calls).toHaveLength(2);
+    // The refreshed listing is new again, so this miss does not run agy a third time.
     expect(await c.check("gemini-5", undefined)).toEqual({
       ok: false,
       slug: "gemini-5",
       available: ALL,
     });
+    expect(calls).toHaveLength(2);
+  });
+
+  it("keeps the old listing when a refresh fails, and waits a minute before the next try", async () => {
+    const onlyHigh = ok("Fetching available models...\ngemini-4-hydrogen-high\tHigh\n");
+    const { c, calls, advance } = catalog([onlyHigh, authFail, ok(LIVE)]);
+    expect((await c.check("gemini-4-hydrogen-high", "high")).ok).toBe(true);
+    advance(60_000);
+    expect(await c.check("gemini-4-hydrogen-high", "xhigh")).toEqual({
+      ok: false,
+      slug: "gemini-4-hydrogen-xhigh",
+      available: ["gemini-4-hydrogen-high"],
+    });
+    expect(calls).toHaveLength(2);
+    advance(59_999);
+    expect((await c.check("gemini-4-hydrogen-high", "xhigh")).ok).toBe(false);
+    expect(calls).toHaveLength(2);
+    advance(1);
+    expect((await c.check("gemini-4-hydrogen-high", "xhigh")).ok).toBe(true);
     expect(calls).toHaveLength(3);
+  });
+
+  it("shares one agy models run between checks made at the same time", async () => {
+    const { c, calls } = catalog([ok(LIVE)]);
+    const [a, b] = await Promise.all([
+      c.check("gemini-4-hydrogen-high", "high"),
+      c.check("gemini-4-hydrogen-low", "low"),
+    ]);
+    expect([a.ok, b.ok]).toEqual([true, true]);
+    expect(calls).toHaveLength(1);
   });
 
   it("answers unknown when the listing fails, is empty, times out or throws, and retries next time", async () => {
@@ -410,6 +458,8 @@ import { modelFor } from "./run.js";
 
 export const MODELS_TIMEOUT_MS = 10_000;
 export const MODELS_TTL_MS = 600_000;
+/** A miss re-lists only when the cached listing is at least this old. */
+export const MODELS_REFRESH_MS = 60_000;
 
 export type ModelRunner = (argv: string[], timeoutMs: number) => Promise<ExecResult>;
 
@@ -432,6 +482,8 @@ export function parseModels(stdout: string): string[] {
 
 export class ModelCatalog {
   private cached?: { slugs: string[]; at: number };
+  /** The listing now running; checks that arrive meanwhile wait for it instead of starting another. */
+  private pending?: Promise<string[] | undefined>;
   private now: () => number;
 
   constructor(
@@ -444,13 +496,25 @@ export class ModelCatalog {
     this.now = o.now ?? Date.now;
   }
 
-  /** Resolves the effort variant and looks it up. A miss against a cached listing re-lists once,
-   *  so an agy upgrade during a long session does not cause a false refusal. */
+  /** Resolves the effort variant and looks it up. A miss against a cached listing that is at least
+   *  MODELS_REFRESH_MS old re-lists once, so an agy upgrade during a long session does not cause a
+   *  false refusal, and a bad model costs at most one `agy models` run a minute. */
   async check(model: string, effort: Effort | undefined): Promise<ModelCheck> {
     const slug = modelFor(model, effort);
-    const wasCached = this.fresh() !== undefined;
+    const cachedAt = this.fresh() ? this.cached!.at : undefined;
     let slugs = await this.list(false);
-    if (slugs && !slugs.includes(slug) && wasCached) slugs = await this.list(true);
+    if (
+      slugs &&
+      !slugs.includes(slug) &&
+      cachedAt !== undefined &&
+      this.now() - cachedAt >= MODELS_REFRESH_MS
+    ) {
+      const refreshed = await this.list(true);
+      if (refreshed) slugs = refreshed;
+      // A failed refresh keeps the old listing and restarts its age, so a broken agy is tried
+      // again only after another MODELS_REFRESH_MS, not on every check.
+      else if (this.cached) this.cached.at = this.now();
+    }
     if (!slugs) return { ok: "unknown", slug };
     return slugs.includes(slug) ? { ok: true, slug } : { ok: false, slug, available: slugs };
   }
@@ -460,12 +524,20 @@ export class ModelCatalog {
     return this.now() - this.cached.at < MODELS_TTL_MS ? this.cached.slugs : undefined;
   }
 
-  /** Undefined when agy fails, times out or lists nothing; such a result is not cached. */
+  /** The cached listing, or a new one; concurrent callers share one running listing. */
   private async list(force: boolean): Promise<string[] | undefined> {
     if (!force) {
       const hit = this.fresh();
       if (hit) return hit;
     }
+    this.pending ??= this.fetch().finally(() => {
+      this.pending = undefined;
+    });
+    return this.pending;
+  }
+
+  /** Undefined when agy fails, times out or lists nothing; such a result is not cached. */
+  private async fetch(): Promise<string[] | undefined> {
     let res: ExecResult;
     try {
       res = await this.o.run(
@@ -508,7 +580,7 @@ export { ModelCatalog, parseModels, type ModelCheck, type ModelRunner } from "./
 - [ ] **Step 4: Run the tests**
 
 Run: `npx vitest run test/agy/models.test.ts && npx tsc --noEmit`
-Expected: 10 tests PASS; tsc exits 0.
+Expected: 11 tests PASS (2 `parseModels`, 8 `ModelCatalog`, 1 `refuseUnavailable`); tsc exits 0.
 
 - [ ] **Step 5: Commit**
 
@@ -520,12 +592,12 @@ git commit -m "feat: ModelCatalog checks the configured model against agy models
 
 ---
 
-### Task 4: `agy_start` refuses an unavailable model first
+### Task 4: `agy_start` refuses an unavailable model before the policy check
 
 **Files:**
 
 - Modify: `src/jobs/manager.ts` (imports, `JobManagerDeps` at lines 87-100)
-- Modify: `src/jobs/start.ts` (imports at lines 1-19, before line 39, remove lines 118-119's `loadConfig`)
+- Modify: `src/jobs/start.ts` (imports at lines 1-19; move the policy check at lines 39-46 to after task resolution at line 109; remove the `loadConfig` at line 119)
 - Modify: `src/runtime.ts` (imports, `deps` at lines 64-98)
 - Test: `test/jobs/manager.test.ts` (new `describe("model availability")` at the end of the file)
 
@@ -617,13 +689,39 @@ describe("model availability", () => {
     expect(r.state).toBe("running");
     await m.idle();
   });
+
+  it("refuses bad input before it runs agy models", async () => {
+    const base = setup();
+    let runs = 0;
+    const models = new ModelCatalog({
+      agy: { command: "agy" },
+      run: async () => {
+        runs++;
+        return { code: 0, stdout: LIVE, stderr: "", timedOut: false };
+      },
+    });
+    const m = new JobManager({ ...base.deps, models });
+    expect(
+      await m.start({
+        repoRoot: base.repo,
+        kind: "implement",
+        plan: { file: "missing.md", step: 1 },
+        estimate: EST,
+      }),
+    ).toEqual({ state: "refused", reason: "plan file not found: missing.md" });
+    expect(await m.start({ repoRoot: base.repo, kind: "implement", estimate: EST })).toEqual({
+      state: "refused",
+      reason: "task is required when plan is not specified",
+    });
+    expect(runs).toBe(0);
+  });
 });
 ```
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
 Run: `npx vitest run test/jobs/manager.test.ts -t "model availability"`
-Expected: FAIL. The first test gets `state: "quota"` (the quota card ran), the dry-run test gets `dry_run`, the effort test gets `running` for `xhigh`. "lets the job through" passes.
+Expected: FAIL on three tests. The first test gets `state: "running"`: the quota card answers `retry`, which clears the cooldown, and a task card follows, so `approver.calls` holds a quota and a task call. The dry-run test gets `dry_run`. The effort test gets `running` for `xhigh`. "lets the job through" and "refuses bad input before it runs agy models" pass already; they guard the order.
 
 - [ ] **Step 3: Add the dep**
 
@@ -640,7 +738,9 @@ and add to `JobManagerDeps`, after `infraRetryDelayMs?: number;`:
   models?: ModelCatalog;
 ```
 
-- [ ] **Step 4: Check first in `prepareStartJob`**
+- [ ] **Step 4: Check the model after task resolution, before the policy check**
+
+New order in `prepareStartJob`: resolve the task (cheap, local refusals), load the config, check the model, then `policy.check` (paused check and quota card), lessons, token gate, dry run, approval. `loadConfig` throws `ConfigError` exactly as before; it only runs earlier, so a broken `.agy-foreman.json` now surfaces before a paused or cooling-down delegation does, and after a missing plan file or task. No new catch is added.
 
 In `src/jobs/start.ts`, add to the imports:
 
@@ -648,10 +748,25 @@ In `src/jobs/start.ts`, add to the imports:
 import { refuseUnavailable } from "../agy/models.js";
 ```
 
-Insert before `  // 1-2. Policy check` (line 39):
+Delete the policy-check block at lines 39-46:
 
 ```ts
-  // 0. Model check, before the quota card, any approval or worktree (dry runs included).
+  // 1-2. Policy check
+  const check = await policy.check(i.repoRoot);
+  if (!check.ok) {
+    return {
+      type: "result",
+      result: check.result,
+    };
+  }
+```
+
+and renumber the next comment, `  // 3. Resolve the task` (line 48), to `  // 1. Resolve the task`.
+
+Then insert, directly before `  const lessonTags = tagsFor({ files: planFiles, kind: i.kind });` (line 111, right after the `else` branch that ends task resolution):
+
+```ts
+  // 2. Model check, before the quota card, any approval or worktree (dry runs included).
   const config = deps.loadConfig(i.repoRoot);
   const unavailable = await refuseUnavailable(
     deps.models,
@@ -660,9 +775,18 @@ Insert before `  // 1-2. Policy check` (line 39):
   );
   if (unavailable) return { type: "result", result: unavailable };
 
+  // 3. Policy check (paused, cooldown quota card)
+  const check = await policy.check(i.repoRoot);
+  if (!check.ok) {
+    return {
+      type: "result",
+      result: check.result,
+    };
+  }
+
 ```
 
-and delete line 119, `  const config = deps.loadConfig(i.repoRoot);`, leaving the `// 4. Token gate` comment and the `// The pipeline refuses such a job...` comment in place.
+Finally delete the original `  const config = deps.loadConfig(i.repoRoot);` (line 119, right after `  // 4. Token gate (implement only, skipped on dry run)`), leaving that comment and the `// The pipeline refuses such a job...` comment in place.
 
 - [ ] **Step 5: Wire it in the runtime**
 
@@ -673,9 +797,18 @@ import { ModelCatalog } from "./agy/models.js";
 import { runCommand } from "./pipeline/exec.js";
 ```
 
-and add to the `deps` object, after `now: () => new Date(),` (the top-level one, after `loadConfig`):
+and in the `deps` object, replace this unique pair of lines (lines 80-81; `now: () => new Date(),` alone also appears at lines 45 and 78):
 
 ```ts
+    loadConfig: (repoRoot: string) => loadConfig({ repoRoot, env: o.env }),
+    now: () => new Date(),
+```
+
+with:
+
+```ts
+    loadConfig: (repoRoot: string) => loadConfig({ repoRoot, env: o.env }),
+    now: () => new Date(),
     models: new ModelCatalog({
       agy: { command: runtimeCfg.agyPath },
       run: (argv, timeoutMs) => runCommand(argv, { cwd: o.cwd, env: o.env, timeoutMs }),
@@ -718,13 +851,17 @@ Add inside `describe("model availability", ...)`:
 
 ```ts
   it("refuses a follow-up whose model left agy, before its card", async () => {
-    let listing = LIVE;
     const base = setup({ result: (s) => envelope(s, "failed") });
-    const m = withModels(base, () => listing);
+    const m = withModels(base, () => LIVE);
     const r = await m.start({ repoRoot: base.repo, kind: "implement", task: "build", estimate: EST });
     await m.idle();
-    listing = "Fetching available models...\ngemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n";
-    const f = await m.act({
+    // A second manager over the same store, with its own catalog: `m`'s catalog still holds the
+    // cached LIVE listing (which has -high), so only a fresh catalog sees agy without -high.
+    const m2 = withModels(
+      base,
+      () => "Fetching available models...\ngemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n",
+    );
+    const f = await m2.act({
       action: "followup",
       jobId: (r as { jobId: string }).jobId,
       feedback: "again",
@@ -830,7 +967,14 @@ In `src/jobs/manager.ts`, add to the imports:
 import { modelFor } from "../agy/run.js";
 ```
 
-In `status()`, insert before `    return {` (line 275):
+In `status()`, insert directly before this unique pair of lines (lines 275-276; `    return {` alone also appears at lines 133 and 152):
+
+```ts
+    return {
+      delegation,
+```
+
+the block:
 
 ```ts
     let model: { slug: string; available: true | false | "unknown"; list?: string[] } | undefined;
@@ -847,10 +991,19 @@ In `status()`, insert before `    return {` (line 275):
     }
 ```
 
-and add to the returned object, after `lessons,`:
+Then, in that same returned object, replace its last two lines:
 
 ```ts
+      lessons,
+    };
+```
+
+with:
+
+```ts
+      lessons,
       ...(model ? { model } : {}),
+    };
 ```
 
 - [ ] **Step 4: Run the tests**
@@ -912,6 +1065,7 @@ In the `passes when everything is present` test, change `model: "gemini-3.8-flas
     expect(d.ok).toBe(false);
     expect(d.detail).toContain("gemini-3.8-flash-high");
     expect(d.detail).toContain("gemini-4-hydrogen-low");
+    expect(d.detail).toContain('edit "model" in .agy-foreman.json');
     expect(d.detail).not.toMatch(/log in/);
     const xh = await doctor({
       nodeVersion: "v22.1.0",
@@ -945,14 +1099,14 @@ In the `passes when everything is present` test, change `model: "gemini-3.8-flas
 - [ ] **Step 2: Run the tests to verify they fail**
 
 Run: `npx vitest run test/cli.test.ts -t "doctor"`
-Expected: FAIL on the new test: the detail says `... run \`agy\` once interactively to log in`, and the xhigh case reports `gemini-4-hydrogen-high`.
+Expected: FAIL on both new tests. `checks the effort variant...`: the detail says `... run \`agy\` once interactively to log in`, and the xhigh case reports `gemini-4-hydrogen-high`. `runs the configured agy binary...`: `seen` is `["agy", "agy"]`, not `["/opt/agy/bin/agy", "/opt/agy/bin/agy"]`. The two existing doctor tests pass.
 
 - [ ] **Step 3: Implement**
 
 In `src/cli.ts`, change the config import (line 6) to:
 
 ```ts
-import { loadConfig, loadRuntimeConfig, type Effort } from "./config.js";
+import { CONFIG_FILE, loadConfig, loadRuntimeConfig, type Effort } from "./config.js";
 ```
 
 and add:
@@ -976,7 +1130,7 @@ export async function doctor(d: {
 
 In check 2 (line 182), change `d.run(["agy", "--version"])` to `d.run([agy, "--version"])`.
 
-Replace the block from `  // 3. agy login (agy models exits 0 and output contains model)` through the `try { ... } catch { ... }` that sets `loginDetail` (lines 194-205) with:
+Replace the block from `  // 3. agy login (agy models exits 0 and output contains model)` through the end of the `try { ... } catch (e) { ... }` that sets `loginDetail`, up to and including the closing `}` of the `catch` (lines 194-207; line 208 is `  checks.push({`), with:
 
 ```ts
   // 3. agy login: agy models lists the configured model at the configured effort
@@ -990,7 +1144,7 @@ Replace the block from `  // 3. agy login (agy models exits 0 and output contain
     loginOk = true;
     loginDetail = `logged in (model ${c.slug} available)`;
   } else if (c.ok === false) {
-    loginDetail = `model ${c.slug} is not in \`agy models\` (available: ${c.available.join(", ")}); edit "model" in .agy-foreman.json, or delete it to use the default`;
+    loginDetail = `model ${c.slug} is not in \`agy models\` (available: ${c.available.join(", ")}); edit "model" in ${CONFIG_FILE}, or delete it to use the default`;
   } else {
     loginDetail = "`agy models` failed or timed out; run `agy` once interactively to log in";
   }
@@ -1290,7 +1444,7 @@ npm run test:ci
 
 Expected: exit 0.
 
-Run: `git grep -n -E "Gemini 3\.8|gemini-3\.8-flash|3\.8 Flash" -- src skills README.md AGENTS.md package.json`
+Run: `git grep -n -E "Gemini 3\.8|gemini-3\.8-flash|Flash" -- src skills README.md AGENTS.md package.json`
 Expected: no output, exit code 1. (Test fixtures under `test/` that still say `gemini-3.8-flash-high` are left on purpose.)
 
 - [ ] **Step 8: Commit**
@@ -1306,4 +1460,5 @@ git commit -m "docs: name Gemini 4 Hydrogen and the xhigh effort everywhere"
 
 - [ ] `npm run test:ci` exits 0.
 - [ ] `npm run build` exits 0.
+- [ ] Refresh the installed copies so this session stops using stale ones. The installed skill at `~/.claude/skills/gemini-delegation` still says "Gemini 3.8 Flash", and `install-skill` refuses to overwrite (`already installed: <path>`, exit 1, `src/cli.ts:489-492`). So first delete that folder (PowerShell: `Remove-Item -Recurse -Force "$env:USERPROFILE\.claude\skills\gemini-delegation"`), then run `node dist/index.js install-skill` (expected: `installed: <path>`, exit 0), then restart the agy-foreman MCP server (`/mcp` in Claude Code, or restart Claude Code) so it serves the new `dist`.
 - [ ] Optional, needs a logged-in agy: `npm run test:live` passes with `gemini-4-hydrogen-low`, and `node dist/index.js doctor` prints `✓ agy login: logged in (model gemini-4-hydrogen-high available)`.
