@@ -52,23 +52,23 @@ New module `src/agy/models.ts` exports a small `ModelCatalog` class. One instanc
 
 - The constructor takes the agy command and a runner. `listModels` runs `agy models` with a 10 s timeout and a hidden window on Windows (agy calls otherwise flash console windows, see `src/usage-quota.ts:84`).
 - Parsing: skip lines without a tab; for the rest, split on the first tab and trim the slug. This is the only parsing rule.
-- `check(model, effort)` resolves the slug with `modelFor()` and returns `{ ok: true }`, `{ ok: false, slug, available }` or `{ ok: "unknown" }`.
+- `check(model, effort)` resolves the slug with `modelFor()` and returns `{ ok: true, slug }`, `{ ok: false, slug, available }` or `{ ok: "unknown", slug }`. The slug is in every result because `agy_status` reports it.
 - The catalog caches a successful listing for 10 minutes. On a miss against a cached listing it lists once more before it answers `ok: false`, so an agy upgrade during a long Claude session does not cause a false refusal.
 - A failed, timed-out or empty listing returns `ok: "unknown"` and is not cached. Callers treat `unknown` as pass, so the job proceeds as it does today.
 - The dep is optional in `JobManagerDeps`. Existing manager and start test setups that omit it behave as `unknown`.
 
 Call sites:
 
-- **`prepareStartJob` (`src/jobs/start.ts`).** The check runs right after the paused check and before `policy.check` (line 40), which can show the quota card. `deps.loadConfig(i.repoRoot)` (currently line 119) moves up to supply the model and effort. Dry runs are checked too, because a dry run can create a worktree (line 189). A failed check returns `{ type: "result", result: { state: "refused", reason } }`, like every other refusal in this function. The reason reads: model `<slug>` is not available in agy; available: `<list>`; edit `model` in `.agy-foreman.json`, or delete it to use the default, then retry.
-- **`agy_act followup` (`src/jobs/actions.ts:48`).** Follow-ups start a new run with `config.project.model` and bypass `prepareStartJob`, so the same check runs before the follow-up approval card and returns the same refusal.
-- **`agy_status` (`src/jobs/manager.ts:238-284`).** New field `model: { slug, available: true | false | "unknown", list? }`. It loads the repo config (status takes an optional repo, `src/server.ts:164`) and reads the catalog cache, listing only when the cache is empty.
-- **`doctor` (`src/cli.ts:198`).** It uses `ModelCatalog` with the resolved slug `modelFor(cfg.project.model, cfg.project.effort)` (currently the raw `cfg.project.model`, `cli.ts:455`). The "agy login" check gets two distinct messages: listing failed (not logged in or agy missing) and model missing from the list.
+- **`prepareStartJob` (`src/jobs/start.ts`).** The check runs before `policy.check` (line 40), which holds the paused check and can show the quota card. A paused delegation with a bad model therefore reports the model refusal, not the pause. `deps.loadConfig(i.repoRoot)` (currently line 119) moves up to supply the model and effort. Dry runs are checked too, because a dry run can create a worktree (line 189). A failed check returns `{ type: "result", result: { state: "refused", reason } }`, like every other refusal in this function. The reason reads: model `<slug>` is not available in agy; available: `<list>`; edit `model` in `.agy-foreman.json`, or delete it to use the default, then retry.
+- **`agy_act followup` (`src/jobs/actions.ts:48`).** Follow-ups start a new run with `config.project.model` and bypass `prepareStartJob`, so the same check runs in `handleAct` before the follow-up approval card and returns the same refusal. The check lives in `handleAct`, not `startFollowup`, to keep `startFollowup`'s return type, which `execute.ts` relies on. Quota auto-follow-ups (`execute.ts:231,248`) are not checked: they resume a run whose model already passed.
+- **`agy_status` (`src/jobs/manager.ts:238-284`).** New field `model: { slug, available: true | false | "unknown", list? }`. It loads the repo config (status takes an optional repo, `src/server.ts:164`) and reads the catalog cache, listing only when the cache is empty. With no repo, or a config that fails to load, the field is omitted.
+- **`doctor` (`src/cli.ts:198`).** It runs the binary from `AGY_PATH` (`loadRuntimeConfig(io.env).agyPath`) for both `--version` and `models`, matching jobs. It uses `ModelCatalog` with the resolved slug `modelFor(cfg.project.model, cfg.project.effort)` (currently the raw `cfg.project.model`, `cli.ts:455`). The "agy login" check gets two distinct messages: listing failed (not logged in or agy missing) and model missing from the list.
 
 ### 3. Text and docs
 
 - `src/jobs/approver.ts:60,65`: "Gemini 3.8 Flash" becomes "Gemini 4 Hydrogen".
 - `skills/gemini-delegation/references/models.md`: new model table with an `xhigh` row (deep debugging after `high` has failed). The "Flash only" and "other models out of scope" paragraphs are rewritten for Hydrogen.
-- `skills/gemini-delegation/SKILL.md` lines 3, 8, 31 ("If Flash fails"), 51, 59 and 91 (model slugs and effort list).
+- `skills/gemini-delegation/SKILL.md` lines 3, 8, 31 ("If Flash fails"), 59 and 91 (line 51 is only an `"effort": "high"` example and stays) (model slugs and effort list).
 - `skills/gemini-delegation/references/routing.md` lines 3, 25 and 36, `prompting.md:3`, `known-issues.md:23` ("make Flash loop").
 - `README.md` lines 5, 18, 67, 137 (config table effort values) and 163 ("Gemini 3.8 Flash only").
 - `AGENTS.md` lines 7 and 20, and the `package.json` description.
@@ -83,7 +83,7 @@ Updates:
 - `test/config.test.ts:51-53` asserts that `xhigh` is rejected. It flips to accepted, and `max` becomes the rejected value.
 - `test/agy/run.test.ts`: add an `xhigh` suffix case, and a `-xhigh` base replaced by `-low` through `modelFor` and `buildArgs`.
 - `test/jobs/approver.test.ts`, `test/skill.test.ts`, `test/tool-inputs.test.ts`, `test/cli.test.ts:140-158`. The doctor tests there feed `gemini-3.8-flash-high\tGemini 3.8 Flash (High)` and change with the shared parser.
-- `test/fixtures/fake-agy.mjs` gets a `models` subcommand that prints the live format. Without it, every fake-agy start test silently takes the `unknown` path.
+- `test/fixtures/fake-agy.mjs` gets a `models` subcommand that prints the live format. Only `run.test` and `pipeline/runjob.test` use fake-agy and neither touches the catalog, so it serves one new catalog integration test that runs against it through `runCommand`.
 - `test/live/agy.live.test.ts:10,17` uses `gemini-4-hydrogen-low`.
 - Fixture-only model strings in `test/agy/stream.test.ts:9,82`, `test/jobs/incidents.test.ts:16`, `learning.test.ts:48`, `manager.test.ts:32` and `pipeline/gated-run.test.ts:57` are inert. They stay as they are.
 
