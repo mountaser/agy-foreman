@@ -1,6 +1,6 @@
 {
   "name": "agy-foreman",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Hand plan tasks from Claude Code to Gemini 4 Hydrogen through the Antigravity CLI, and merge only what passes your tests.",
   "repository": {
     "type": "git",

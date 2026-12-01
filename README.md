@@ -55,6 +55,17 @@ On Windows, register it as `claude mcp add agy-foreman -- cmd /c agy-foreman ser
 
 Restart Claude Code and ask it to run a plan, for example: _"Run task 3 of docs/plans/auth.md with Gemini."_ You get one approval card for the plan. Later tasks run without asking until the plan file changes.
 
+## Updating
+
+`npm install -g agy-foreman@latest` updates the program, not the skill copy under `~/.claude/skills/gemini-delegation` (or `.claude/skills/gemini-delegation`). Refresh the skill afterwards:
+
+```bash
+npm install -g agy-foreman@latest
+agy-foreman install-skill --force            # or --project for a repo-local copy
+```
+
+`install-skill --force` carries over every promoted learned lesson (`_(learned YYYY-MM-DD)_`), including multi-line lessons. Hand edits to the shipped skill text itself are replaced. `agy-foreman doctor` reports when an installed skill copy is out of date.
+
 ## How it works
 
 ```mermaid
@@ -102,7 +113,7 @@ When a job fails, the failure is recorded as an incident and Claude writes a one
 | `apply <plan> <step>`             | Write a plan step's full-code files and run the tests (`--dry-run`)  |
 | `report`                          | What the jobs cost: states, tokens, incidents (`--since YYYY-MM-DD`) |
 | `statusline`                      | Add the claude-gauges status line                                    |
-| `init`, `doctor`, `install-skill` | Setup                                                                |
+| `init`, `doctor`, `install-skill` | Setup and skill updates (`--force`)                                  |
 
 ### Configuration
 

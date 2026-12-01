@@ -2,6 +2,15 @@
 
 All notable changes to agy-foreman. Versions follow [semver](https://semver.org/); the newest is first.
 
+## 0.3.1 - 2026-12-01
+
+Upgrading from 0.2.x or 0.3.0: npm updates the package, not your installed Claude skill. Run `agy-foreman install-skill --force` (add `--project` for a repo-local copy) so Claude gets the Gemini 4 Hydrogen skill without losing promoted lessons.
+
+### Added
+
+- **`install-skill --force`.** Replaces an existing `~/.claude/skills/gemini-delegation` (or `.claude/skills/gemini-delegation` with `--project`) with the bundled copy and carries over every promoted learned lesson (`- ... _(learned YYYY-MM-DD)_`). Reports `kept N learned lessons`. Hand edits to the shipped skill text are replaced.
+- **`doctor` skill check.** Checks user and project copies of the skill against the bundled one (ignoring promoted lessons) and fails when a copy is outdated, naming `agy-foreman install-skill --force` as the fix. Missing skills stay green because the skill is optional.
+
 ## 0.3.0 - 2026-12-01
 
 ### Changed
