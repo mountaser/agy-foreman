@@ -13,7 +13,10 @@ describe("gemini-delegation skill", () => {
   it("has valid frontmatter", () => {
     const md = read("SKILL.md");
     expect(md.startsWith("---\nname: gemini-delegation\ndescription: ")).toBe(true);
-    expect(md).toMatch(/description: .*Gemini 3\.8 Flash.*agy_start/);
+    expect(md).toMatch(/description: .*Gemini 4 Hydrogen.*agy_start/);
+  });
+  it("no longer names Gemini 3.8 Flash", () => {
+    expect(all()).not.toMatch(/Gemini 3\.8|gemini-3\.8-flash/);
   });
   it("ships every reference file and links them from SKILL.md", () => {
     for (const r of REFS) {
@@ -29,7 +32,8 @@ describe("gemini-delegation skill", () => {
       "agy_get",
       "agy_act",
       "agy_status",
-      "gemini-3.8-flash-high",
+      "gemini-4-hydrogen-high",
+      "xhigh",
       "low",
       "medium",
       "high",

@@ -7,14 +7,14 @@ import type { StreamEvent } from "../../src/agy/types.js";
 import { loadRuntimeConfig } from "../../src/config.js";
 
 describe("live agy", () => {
-  it("answers a trivial prompt with gemini-3.8-flash-low", async () => {
+  it("answers a trivial prompt with gemini-4-hydrogen-low", async () => {
     const rt = loadRuntimeConfig();
     const events: StreamEvent[] = [];
     const o = await run(
       {
         prompt: "Reply with exactly the word: pong. Do not use any tools.",
         cwd: mkdtempSync(path.join(os.tmpdir(), "foreman-live-")),
-        model: "gemini-3.8-flash-low",
+        model: "gemini-4-hydrogen-low",
         mode: "plan",
         timeoutSec: 120,
         agy: { command: rt.agyPath },
