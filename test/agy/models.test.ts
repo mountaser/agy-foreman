@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import type { ExecResult } from "../../src/pipeline/exec.js";
+import { runCommand, type ExecResult } from "../../src/pipeline/exec.js";
+import { fixture } from "../helpers.js";
 import {
   ModelCatalog,
   parseModels,
@@ -173,5 +174,18 @@ describe("refuseUnavailable", () => {
           'model gemini-3.8-flash-high is not available in agy; available: gemini-4-hydrogen-high, gemini-4-hydrogen-xhigh, gemini-4-hydrogen-medium, gemini-4-hydrogen-low; edit "model" in .agy-foreman.json, or delete it to use the default, then retry',
       },
     );
+  });
+});
+
+describe("ModelCatalog against fake-agy", () => {
+  it("lists the live format through runCommand", async () => {
+    const c = new ModelCatalog({
+      agy: { command: process.execPath, prefixArgs: [fixture("fake-agy.mjs")] },
+      run: (argv, timeoutMs) => runCommand(argv, { cwd: process.cwd(), timeoutMs }),
+    });
+    expect(await c.check("gemini-4-hydrogen-high", "xhigh")).toEqual({
+      ok: true,
+      slug: "gemini-4-hydrogen-xhigh",
+    });
   });
 });

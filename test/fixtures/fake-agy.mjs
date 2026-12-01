@@ -17,6 +17,20 @@ const cid = flag("--conversation") ?? "fake-0000-conversation";
 if (process.env.FAKE_AGY_ARGSFILE)
   writeFileSync(process.env.FAKE_AGY_ARGSFILE, JSON.stringify(args));
 
+// `agy models` as agy 1.5.21 prints it: a status line, then <slug><TAB><label> in no fixed order.
+if (args[0] === "models") {
+  process.stdout.write(
+    [
+      "Fetching available models...",
+      "gemini-4-hydrogen-high\tGemini 4 Hydrogen (High)",
+      "gemini-4-hydrogen-xhigh\tGemini 4 Hydrogen (XHigh)",
+      "gemini-4-hydrogen-medium\tGemini 4 Hydrogen (Medium)",
+      "gemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)",
+    ].join("\n") + "\n",
+  );
+  process.exit(0);
+}
+
 const out = (o) => process.stdout.write(JSON.stringify(o) + "\n");
 const log = (line) => logFile && appendFileSync(logFile, line + "\n");
 const usage = {

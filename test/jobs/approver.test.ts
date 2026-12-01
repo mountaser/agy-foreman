@@ -15,7 +15,7 @@ describe("card texts", () => {
       steps: [5, 6, 8],
       estimate: { directTokens: 55000, delegateOverheadTokens: 14000, reason: "" },
     });
-    expect(t).toContain('Delegate plan "Foundation" to Gemini 3.8 Flash?');
+    expect(t).toContain('Delegate plan "Foundation" to Gemini 4 Hydrogen?');
     expect(t).toContain("docs/p.md · steps for Gemini: 5, 6, 8");
     expect(t).toContain("Doing it myself: ~55k tokens · Delegating: ~14k tokens");
   });
@@ -31,7 +31,7 @@ describe("card texts", () => {
         reason: "9-file change",
       },
     });
-    expect(t).toContain('Delegate to Gemini 3.8 Flash (high)? "Add rotation" · skills: tdd');
+    expect(t).toContain('Delegate to Gemini 4 Hydrogen (high)? "Add rotation" · skills: tdd');
     expect(t).toContain("~18k tokens");
     expect(t).toContain("~4.2k tokens");
     expect(t).toContain("Why: 9-file change");

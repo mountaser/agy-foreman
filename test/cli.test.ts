@@ -134,15 +134,20 @@ describe("detectTestCommand and init", () => {
 
 describe("doctor", () => {
   const ok = (stdout: string) => ({ code: 0, stdout, stderr: "", timedOut: false });
+  const LIVE =
+    "Fetching available models...\n" +
+    "gemini-4-hydrogen-high\tGemini 4 Hydrogen (High)\n" +
+    "gemini-4-hydrogen-xhigh\tGemini 4 Hydrogen (XHigh)\n" +
+    "gemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n";
   it("passes when everything is present", async () => {
     const checks = await doctor({
       nodeVersion: "v22.1.0",
-      model: "gemini-3.8-flash-high",
+      model: "gemini-4-hydrogen-high",
       run: async (argv) =>
         argv[0] === "git"
           ? ok("git version 2.54.0.windows.1")
           : argv[1] === "models"
-            ? ok("gemini-3.8-flash-high\tGemini 3.8 Flash (High)")
+            ? ok(LIVE)
             : ok("1.4.0"),
     });
     expect(checks.map((c) => [c.name, c.ok])).toEqual([
@@ -155,7 +160,7 @@ describe("doctor", () => {
   it("flags old node, missing agy login and old git", async () => {
     const checks = await doctor({
       nodeVersion: "v18.0.0",
-      model: "gemini-3.8-flash-high",
+      model: "gemini-4-hydrogen-high",
       run: async (argv) =>
         argv[0] === "git"
           ? ok("git version 2.30.1")
@@ -165,6 +170,53 @@ describe("doctor", () => {
     });
     expect(checks.filter((c) => !c.ok).map((c) => c.name)).toEqual(["node", "agy login", "git"]);
     expect(checks.find((c) => c.name === "agy login")?.detail).toMatch(/run `agy` once/);
+  });
+
+  it("checks the effort variant and tells a missing model from a failed login", async () => {
+    const run = async (argv: string[]) =>
+      argv[0] === "git"
+        ? ok("git version 2.54.0.windows.1")
+        : argv[1] === "models"
+          ? ok(LIVE)
+          : ok("1.5.21");
+    const missing = await doctor({
+      nodeVersion: "v22.1.0",
+      model: "gemini-3.8-flash-high",
+      effort: "high",
+      run,
+    });
+    const d = missing.find((c) => c.name === "agy login")!;
+    expect(d.ok).toBe(false);
+    expect(d.detail).toContain("gemini-3.8-flash-high");
+    expect(d.detail).toContain("gemini-4-hydrogen-low");
+    expect(d.detail).toContain('edit "model" in .agy-foreman.json');
+    expect(d.detail).not.toMatch(/log in/);
+    const xh = await doctor({
+      nodeVersion: "v22.1.0",
+      model: "gemini-4-hydrogen-high",
+      effort: "xhigh",
+      run,
+    });
+    expect(xh.find((c) => c.name === "agy login")).toEqual({
+      name: "agy login",
+      ok: true,
+      detail: "logged in (model gemini-4-hydrogen-xhigh available)",
+    });
+  });
+
+  it("runs the configured agy binary for --version and models", async () => {
+    const seen: string[] = [];
+    await doctor({
+      nodeVersion: "v22.1.0",
+      model: "gemini-4-hydrogen-high",
+      effort: "high",
+      agyPath: "/opt/agy/bin/agy",
+      run: async (argv: string[]) => {
+        if (argv[0] !== "git") seen.push(argv[0]);
+        return argv[0] === "git" ? ok("git version 2.54.0.windows.1") : ok(LIVE);
+      },
+    });
+    expect(seen).toEqual(["/opt/agy/bin/agy", "/opt/agy/bin/agy"]);
   });
 });
 
