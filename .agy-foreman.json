@@ -1,4 +1,5 @@
 {
+  "model": "gemini-4-hydrogen-high",
   "test_command": ["npm", "run", "test:ci"],
   "test_report": "reports/junit.xml",
   "setup_command": ["npm", "ci", "--no-audit", "--no-fund"],
