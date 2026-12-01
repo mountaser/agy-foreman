@@ -57,12 +57,12 @@ export function planCardText(c: PlanCard): string {
     ? `\nDoing it myself: ~${formatK(c.estimate.directTokens)} tokens · Delegating: ~${formatK(c.estimate.delegateOverheadTokens)} tokens`
     : "";
   const stepsPart = c.steps.length === 0 ? "all steps" : c.steps.join(", ");
-  return `Delegate plan "${c.title}" to Gemini 3.8 Flash?\n${c.planFile} · steps for Gemini: ${stepsPart}${estimatePart}`;
+  return `Delegate plan "${c.title}" to Gemini 4 Hydrogen?\n${c.planFile} · steps for Gemini: ${stepsPart}${estimatePart}`;
 }
 
 export function taskCardText(c: TaskCard): string {
   const skillsPart = c.skills && c.skills.length > 0 ? ` · skills: ${c.skills.join(", ")}` : "";
-  const line1 = `Delegate to Gemini 3.8 Flash (${c.effort})? "${c.title}"${skillsPart}`;
+  const line1 = `Delegate to Gemini 4 Hydrogen (${c.effort})? "${c.title}"${skillsPart}`;
   const estimatePart = c.estimate
     ? `\nDoing it myself: ~${formatK(c.estimate.directTokens)} tokens · Delegating: ~${formatK(c.estimate.delegateOverheadTokens)} tokens`
     : "";

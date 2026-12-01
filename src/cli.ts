@@ -3,7 +3,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { loadConfig, loadRuntimeConfig } from "./config.js";
+import { CONFIG_FILE, loadConfig, loadRuntimeConfig, type Effort } from "./config.js";
+import { ModelCatalog } from "./agy/models.js";
 import { ClientModeApprover } from "./jobs/approver.js";
 import { renderProgressLine } from "./jobs/progress.js";
 import { isTerminal, JobStore, type JobRecord } from "./jobs/store.js";
@@ -159,10 +160,13 @@ export interface DoctorCheck {
 }
 
 export async function doctor(d: {
-  run: (argv: string[]) => Promise<ExecResult>;
+  run: (argv: string[], timeoutMs?: number) => Promise<ExecResult>;
   model: string;
+  effort?: Effort;
+  agyPath?: string;
   nodeVersion: string;
 }): Promise<DoctorCheck[]> {
+  const agy = d.agyPath ?? "agy";
   const checks: DoctorCheck[] = [];
 
   // 1. node (version >= 20)
@@ -179,7 +183,7 @@ export async function doctor(d: {
   let agyOk = false;
   let agyDetail = "";
   try {
-    const res = await d.run(["agy", "--version"]);
+    const res = await d.run([agy, "--version"]);
     agyOk = res.code === 0;
     agyDetail = agyOk ? res.stdout.trim() : res.stderr.trim() || "agy not found";
   } catch (e) {
@@ -191,19 +195,20 @@ export async function doctor(d: {
     detail: agyDetail,
   });
 
-  // 3. agy login (agy models exits 0 and output contains model)
+  // 3. agy login: agy models lists the configured model at the configured effort
   let loginOk = false;
   let loginDetail = "";
-  try {
-    const res = await d.run(["agy", "models"]);
-    if (res.code === 0 && res.stdout.includes(d.model)) {
-      loginOk = true;
-      loginDetail = `logged in (model ${d.model} available)`;
-    } else {
-      loginDetail = `model ${d.model} not available or authentication required; run \`agy\` once interactively to log in`;
-    }
-  } catch (e) {
-    loginDetail = `run \`agy\` once interactively to log in: ${(e as Error).message}`;
+  const c = await new ModelCatalog({
+    agy: { command: agy },
+    run: (argv, timeoutMs) => d.run(argv, timeoutMs),
+  }).check(d.model, d.effort);
+  if (c.ok === true) {
+    loginOk = true;
+    loginDetail = `logged in (model ${c.slug} available)`;
+  } else if (c.ok === false) {
+    loginDetail = `model ${c.slug} is not in \`agy models\` (available: ${c.available.join(", ")}); edit "model" in ${CONFIG_FILE}, or delete it to use the default`;
+  } else {
+    loginDetail = "`agy models` failed or timed out; run `agy` once interactively to log in";
   }
   checks.push({
     name: "agy login",
@@ -453,7 +458,9 @@ export async function main(argv: string[], io: Io): Promise<number> {
     const checks = await doctor({
       nodeVersion: process.version,
       model: cfg.project.model,
-      run: (args) => runCommand(args, { cwd: io.cwd, env: io.env }),
+      effort: cfg.project.effort,
+      agyPath: loadRuntimeConfig(io.env).agyPath,
+      run: (args, timeoutMs) => runCommand(args, { cwd: io.cwd, env: io.env, timeoutMs }),
     });
     for (const c of checks) {
       const mark = c.ok ? "✓" : "✗";
