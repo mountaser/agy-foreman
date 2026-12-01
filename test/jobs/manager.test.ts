@@ -836,4 +836,53 @@ describe("model availability", () => {
     });
     expect(runs).toBe(0);
   });
+
+  it("refuses a follow-up whose model left agy, before its card", async () => {
+    const base = setup({ result: (s) => envelope(s, "failed") });
+    const m = withModels(base, () => LIVE);
+    const r = await m.start({
+      repoRoot: base.repo,
+      kind: "implement",
+      task: "build",
+      estimate: EST,
+    });
+    await m.idle();
+    // A second manager over the same store, with its own catalog: `m`'s catalog still holds the
+    // cached LIVE listing (which has -high), so only a fresh catalog sees agy without -high.
+    const m2 = withModels(
+      base,
+      () => "Fetching available models...\ngemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n",
+    );
+    const f = await m2.act({
+      action: "followup",
+      jobId: (r as { jobId: string }).jobId,
+      feedback: "again",
+    });
+    expect(f).toMatchObject({
+      state: "refused",
+      reason: expect.stringContaining("model gemini-4-hydrogen-high is not available"),
+    });
+    expect(base.approver.calls.filter((c) => c.kind === "task")).toHaveLength(1);
+    expect(base.specs).toHaveLength(1);
+  });
+
+  it("agy_status reports the resolved model and whether agy lists it", async () => {
+    const base = setup();
+    const m = withModels(base, () => LIVE);
+    expect((await m.status(base.repo)).model).toEqual({
+      slug: "gemini-4-hydrogen-high",
+      available: true,
+    });
+    const bad = withModels(setup({ config: { model: "gemini-3.8-flash-high" } }), () => LIVE);
+    expect((await bad.status(base.repo)).model).toEqual({
+      slug: "gemini-3.8-flash-high",
+      available: false,
+      list: ["gemini-4-hydrogen-high", "gemini-4-hydrogen-low"],
+    });
+    expect((await base.m.status(base.repo)).model).toEqual({
+      slug: "gemini-4-hydrogen-high",
+      available: "unknown",
+    });
+    expect((await m.status()).model).toBeUndefined();
+  });
 });
