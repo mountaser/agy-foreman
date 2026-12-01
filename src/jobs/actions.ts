@@ -10,6 +10,7 @@ import { emptyProgress, isTerminal, newJobId, type JobRecord } from "./store.js"
 import { DelegationPolicy, PlanGrants } from "./policy.js";
 import type { JobScheduler } from "./scheduler.js";
 import type { ActInput, JobManagerDeps } from "./manager.js";
+import { refuseUnavailable } from "../agy/models.js";
 
 export interface ActionsContext {
   deps: JobManagerDeps;
@@ -123,6 +124,13 @@ export async function handleAct(
         reason: "parent must be terminal implement job with a branch",
       };
     }
+    const config = ctx.deps.loadConfig(parent.repoRoot);
+    const unavailable = await refuseUnavailable(
+      ctx.deps.models,
+      config.project.model,
+      config.project.effort,
+    );
+    if (unavailable) return unavailable;
     return await startFollowup(ctx, parent, i.feedback, false);
   }
 

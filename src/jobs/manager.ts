@@ -16,6 +16,7 @@ import { DelegationPolicy, PlanGrants } from "./policy.js";
 import { JobScheduler } from "./scheduler.js";
 import type { ContractTest } from "../pipeline/contract.js";
 import type { ModelCatalog } from "../agy/models.js";
+import { modelFor } from "../agy/run.js";
 
 export { compactRecord, firstOpenItem };
 
@@ -275,6 +276,19 @@ export class JobManager {
       lessons = await selectLessons(stores, "orchestrator", [], 5);
     }
 
+    let model: { slug: string; available: true | false | "unknown"; list?: string[] } | undefined;
+    if (repoRoot) {
+      try {
+        const p = this.deps.loadConfig(repoRoot).project;
+        const c = this.deps.models
+          ? await this.deps.models.check(p.model, p.effort)
+          : { ok: "unknown" as const, slug: modelFor(p.model, p.effort) };
+        model = { slug: c.slug, available: c.ok, ...(c.ok === false ? { list: c.available } : {}) };
+      } catch {
+        model = undefined;
+      }
+    }
+
     return {
       delegation,
       ...(cooldown ? { cooldown } : {}),
@@ -284,6 +298,7 @@ export class JobManager {
       today,
       calibration,
       lessons,
+      ...(model ? { model } : {}),
     };
   }
 }
