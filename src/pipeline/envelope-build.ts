@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { readReview } from "./toolcall-record.js";
+import { modelFor } from "../agy/run.js";
 import type { AgyUsage, Outcome } from "../agy/types.js";
 import type { Citation, Envelope, JobSpec, JobState, PipelineDeps } from "./index.js";
 import type { VerifyReport } from "./verify.js";
@@ -110,7 +111,7 @@ export function buildEnvelope(
   const durationSec = (deps.now().getTime() - startTime.getTime()) / 1000;
   const conversationId =
     fields.conversationId ?? fields.outcome?.conversationId ?? spec.conversationId;
-  const model = spec.config.model;
+  const model = modelFor(spec.config.model, spec.effort ?? spec.config.effort);
   const skillsUsed = fields.skillsUsed ?? [];
   const guardEvents = fields.guardEvents ?? [];
 

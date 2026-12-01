@@ -64,6 +64,14 @@ describe("gated run", () => {
     expect(noTests.state).toBe("refused");
     expect(setupFailed.state).toBe("error");
   }, 60_000);
+
+  it("reports the model variant that ran: the per-job effort, else the config effort", async () => {
+    const low = setup({});
+    low.spec.effort = "low";
+    expect((await runJob(low.spec, low.deps)).model).toBe("gemini-4-hydrogen-low");
+    const dflt = setup({ effort: "medium" });
+    expect((await runJob(dflt.spec, dflt.deps)).model).toBe("gemini-4-hydrogen-medium");
+  }, 60_000);
 });
 
 // Regression (found in review): the gate's mode came from agy's run mode ("plan"), so explore
